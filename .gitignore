@@ -1,0 +1,16 @@
+*.iml
+.gradle
+/.kotlin
+/local.properties
+/.idea
+.DS_Store
+/build
+/app/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# 端侧衣物抠图模型（约 168MB，超过 GitHub 单文件 100MB 限制，不入库）
+# 需手动放到 app/src/main/assets/models/bria-rmbg.onnx；缺失时导入单品自动回退为原图
+/app/src/main/assets/models/bria-rmbg.onnx

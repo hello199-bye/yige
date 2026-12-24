@@ -1,0 +1,1198 @@
+package com.yige.tablet.ui.shell
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import coil3.compose.AsyncImage
+import com.yige.tablet.AppContainer
+import com.yige.tablet.BuildConfig
+import com.yige.tablet.data.closet.SharedImportBus
+import com.yige.tablet.data.profile.AvatarStore
+import com.yige.tablet.data.cutout.ExternalAiClient
+import com.yige.tablet.data.cutout.LookFigureStore
+import com.yige.tablet.data.cutout.PersonCutout
+import com.yige.tablet.data.db.ItemEntity
+import com.yige.tablet.data.db.Seed
+import com.yige.tablet.data.update.ApkInstaller
+import com.yige.tablet.data.update.GitHubUpdater
+import com.yige.tablet.data.update.UpdateUiState
+import com.yige.tablet.ui.closet.ClosetScreen
+import com.yige.tablet.ui.components.GroupContainer
+import com.yige.tablet.ui.components.Hairline
+import com.yige.tablet.ui.components.IconButton
+import com.yige.tablet.ui.components.IosModalSheet
+import com.yige.tablet.ui.components.IosSwitch
+import com.yige.tablet.ui.components.ItemDetailSheet
+import com.yige.tablet.ui.components.ListRow
+import com.yige.tablet.ui.components.PrimaryButton
+import com.yige.tablet.ui.components.SecondaryButton
+import com.yige.tablet.ui.components.TextActionButton
+import com.yige.tablet.ui.components.YigeChip
+import com.yige.tablet.ui.components.YigeIcon
+import com.yige.tablet.ui.diary.DiaryScreen
+import com.yige.tablet.ui.fit.FitScreen
+import com.yige.tablet.ui.icons.YigeIcons
+import com.yige.tablet.ui.lookbook.Chrome
+import com.yige.tablet.ui.lookbook.CutoutPreviewDialog
+import com.yige.tablet.ui.lookbook.CutoutProcessingDialog
+import com.yige.tablet.ui.lookbook.CutoutUiState
+import com.yige.tablet.ui.lookbook.Look
+import com.yige.tablet.ui.lookbook.LookbookController
+import com.yige.tablet.ui.lookbook.LookbookOptions
+import com.yige.tablet.ui.lookbook.ModelRingLookbook
+import com.yige.tablet.ui.lookbook.defaultLooks
+import com.yige.tablet.ui.theme.ButtonShape
+import com.yige.tablet.ui.theme.Card
+import com.yige.tablet.ui.theme.CardShape
+import com.yige.tablet.ui.theme.DangerText
+import com.yige.tablet.ui.theme.Dimens
+import com.yige.tablet.ui.theme.FieldShape
+import com.yige.tablet.ui.theme.FillGray
+import com.yige.tablet.ui.theme.FillGray2
+import com.yige.tablet.ui.theme.Ink
+import com.yige.tablet.ui.theme.Ink2
+import com.yige.tablet.ui.theme.Ink3
+import com.yige.tablet.ui.theme.Ink4
+import com.yige.tablet.ui.theme.LineColor
+import com.yige.tablet.ui.theme.Motion
+import com.yige.tablet.ui.theme.NumberStyle
+import com.yige.tablet.ui.theme.PageBg
+import com.yige.tablet.ui.theme.SectionHeaderStyle
+import com.yige.tablet.ui.theme.YigeSans
+import com.yige.tablet.util.Formats
+import com.yige.tablet.util.ToastHost
+import com.koaidev.backdrop.backdrops.layerBackdrop
+import com.koaidev.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.roundToInt
+
+enum class YigeView(val label: String) {
+    DIARY("日记"),
+    CLOSET("衣橱"),
+    FIT("试穿"),
+    LOOKBOOK("陈列"),
+}
+
+internal fun YigeView.icon(): ImageVector = when (this) {
+    YigeView.DIARY -> YigeIcons.Diary
+    YigeView.CLOSET -> YigeIcons.Closet
+    YigeView.FIT -> YigeIcons.Fit
+    YigeView.LOOKBOOK -> YigeIcons.Lookbook
+}
+
+@Composable
+fun YigeShell(container: AppContainer) {
+    val toastHost = remember { ToastHost() }
+    var currentView by remember { mutableStateOf(YigeView.DIARY) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var profileOpen by remember { mutableStateOf(false) }
+    var pendingAvatarName by remember { mutableStateOf<String?>(null) }
+    var sheetItem by remember { mutableStateOf<ItemEntity?>(null) }
+    var searchFocusRequest by remember { mutableIntStateOf(0) }
+    var pendingFitItemIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    val lookbookController = remember { LookbookController() }
+    var lookbookActiveRestored by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val railBackdrop = rememberLayerBackdrop()
+    val settings by container.settingsStore.settings.collectAsState(initial = com.yige.tablet.data.prefs.YigeSettings())
+
+    // 人体图更换：相册选图 → 端侧抠图 → 预览确认 → 写入 files/looks 并持久化
+    val appContext = LocalContext.current
+    var cutoutState by remember { mutableStateOf<CutoutUiState>(CutoutUiState.Idle) }
+    var pendingReplaceLook by remember { mutableStateOf<Look?>(null) }
+    var lookImageRevision by remember { mutableIntStateOf(0) }
+    val pickImageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val look = pendingReplaceLook
+        pendingReplaceLook = null
+        if (uri != null && look != null) {
+            val aiConfig = ExternalAiClient.Config(settings.aiProvider, settings.aiApiKey, settings.aiBaseUrl, settings.aiModel)
+            cutoutState = CutoutUiState.Processing(look.id, look.name)
+            scope.launch {
+                var externalFailure: String? = null
+                val cutout = withContext(Dispatchers.Default) {
+                    runCatching {
+                        val bitmap = PersonCutout.decode(appContext, uri) ?: return@runCatching null
+                        try {
+                            // 半身照会被识别出来：配置了外部 AI 时先调外部图像编辑接口，失败再用本机模板补全
+                            PersonCutout.cutout(
+                                context = appContext,
+                                source = bitmap,
+                                lookId = look.id,
+                                onCompleting = {
+                                    scope.launch {
+                                        cutoutState = CutoutUiState.Processing(
+                                            look.id, look.name,
+                                            completing = true,
+                                            external = aiConfig.usable,
+                                        )
+                                    }
+                                },
+                                externalComplete = if (aiConfig.usable) { src ->
+                                    when (val r = ExternalAiClient.edit(aiConfig, src)) {
+                                        is ExternalAiClient.Result.Success -> r.bitmap
+                                        is ExternalAiClient.Result.Failure -> {
+                                            externalFailure = r.reason
+                                            null
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                            )
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    }.getOrNull()
+                }
+                cutoutState = if (cutout != null) {
+                    if (aiConfig.usable) {
+                        toastHost.show(
+                            if (cutout.byExternal) "已通过外部 AI 补全全身"
+                            else "外部 AI 补全未成功（${externalFailure ?: "返回结果不可用"}），已用本机 AI 补全"
+                        )
+                    }
+                    CutoutUiState.Ready(look.id, look.name, cutout)
+                } else {
+                    toastHost.show("未识别到人像，请换一张人像清晰、背景干净的照片")
+                    CutoutUiState.Idle
+                }
+            }
+        }
+    }
+
+    // 个人资料：相册选头像 → 居中裁方存私有目录；点「保存」才写入偏好设置
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val name = withContext(Dispatchers.IO) { AvatarStore.import(appContext, uri) }
+                if (name != null) {
+                    val old = pendingAvatarName
+                    pendingAvatarName = name
+                    if (old != null && old != settings.avatarName) {
+                        withContext(Dispatchers.IO) { AvatarStore.remove(appContext, old) }
+                    }
+                } else {
+                    toastHost.show("无法读取所选图片，请换一张")
+                }
+            }
+        }
+    }
+    val dismissProfile: () -> Unit = {
+        val pending = pendingAvatarName
+        if (pending != null && pending.isNotBlank() && pending != settings.avatarName) {
+            scope.launch(Dispatchers.IO) { AvatarStore.remove(appContext, pending) }
+        }
+        pendingAvatarName = null
+        profileOpen = false
+    }
+    val saveProfile: (String) -> Unit = { inputName ->
+        val finalAvatar = pendingAvatarName ?: settings.avatarName
+        val oldAvatar = settings.avatarName
+        pendingAvatarName = null
+        profileOpen = false
+        scope.launch {
+            container.settingsStore.setProfile(inputName.trim().take(NICKNAME_MAX_LENGTH), finalAvatar)
+            if (finalAvatar != oldAvatar && oldAvatar.isNotBlank()) {
+                withContext(Dispatchers.IO) { AvatarStore.remove(appContext, oldAvatar) }
+            }
+        }
+    }
+
+    val outfits by container.outfitRepository.observeOutfits().collectAsState(initial = emptyList())
+    val items by container.itemRepository.observeItems().collectAsState(initial = emptyList())
+    val lookbookLooks = remember(settings.customLookIds, lookImageRevision) {
+        defaultLooks.map { look ->
+            if (look.id in settings.customLookIds) {
+                val full = LookFigureStore.fullFile(appContext, look.id)
+                val thumb = LookFigureStore.thumbFile(appContext, look.id)
+                if (full.exists()) {
+                    look.copy(
+                        image = LookFigureStore.fileUri(full),
+                        thumbnail = LookFigureStore.fileUri(if (thumb.exists()) thumb else full),
+                    )
+                } else look
+            } else look
+        }
+    }
+    val viewSlidePx = with(LocalDensity.current) { Motion.VIEW_SWITCH_OFFSET_DP.dp.roundToPx() }
+
+    // 版本更新：检查 GitHub Release → 下载 APK → 调起系统安装器（未授权未知来源时先去授权，返回后自动继续）
+    var updateState by remember { mutableStateOf<UpdateUiState>(UpdateUiState.Idle) }
+    var pendingInstallApk by remember { mutableStateOf<File?>(null) }
+    val installApk: (File) -> Unit = { apk ->
+        if (ApkInstaller.canInstall(appContext)) {
+            pendingInstallApk = null
+            if (!ApkInstaller.install(appContext, apk)) toastHost.show("无法唤起系统安装器")
+        } else {
+            pendingInstallApk = apk
+            ApkInstaller.openInstallPermissionSettings(appContext)
+            toastHost.show("请允许「衣格」安装未知应用，返回后自动继续")
+        }
+    }
+    val checkUpdate: (String) -> Unit = { repoInput ->
+        val repo = GitHubUpdater.normalizeRepo(repoInput)
+        if (repo == null) {
+            updateState = UpdateUiState.Failed("更新仓库格式应为「所有者/仓库名」，例如 hello199-bye/yige")
+        } else {
+            updateState = UpdateUiState.Checking
+            scope.launch {
+                container.settingsStore.setUpdateRepo(if (repo == BuildConfig.UPDATE_REPO) "" else repo)
+                when (val r = withContext(Dispatchers.IO) { GitHubUpdater.checkForUpdate(repo, BuildConfig.VERSION_NAME) }) {
+                    is GitHubUpdater.CheckResult.UpToDate -> updateState = UpdateUiState.UpToDate(r.current, r.latestTag)
+                    is GitHubUpdater.CheckResult.Newer -> updateState = UpdateUiState.Available(r.release, r.current)
+                    is GitHubUpdater.CheckResult.Failure -> updateState = UpdateUiState.Failed(r.message)
+                }
+            }
+        }
+    }
+    val downloadUpdate: (GitHubUpdater.Release) -> Unit = { release ->
+        if (release.apkUrl == null) {
+            toastHost.show("该版本没有附带 APK 资产，请前往 GitHub 下载")
+        } else {
+            updateState = UpdateUiState.Downloading(release, 0f)
+            scope.launch {
+                val dir = File(appContext.cacheDir, "updates")
+                val r = withContext(Dispatchers.IO) {
+                    GitHubUpdater.downloadApk(release, dir) { p ->
+                        scope.launch {
+                            val cur = updateState
+                            if (cur is UpdateUiState.Downloading && cur.release == release) {
+                                updateState = UpdateUiState.Downloading(release, p)
+                            }
+                        }
+                    }
+                }
+                r.onSuccess { apk ->
+                    updateState = UpdateUiState.Downloaded(release, apk)
+                    installApk(apk)
+                }.onFailure {
+                    updateState = UpdateUiState.Failed("下载失败：${it.message ?: "网络错误"}", release)
+                }
+            }
+        }
+    }
+    val openReleaseUrl: (String) -> Unit = { url ->
+        if (!ApkInstaller.openUrl(appContext, url)) toastHost.show("无法打开链接")
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val apk = pendingInstallApk
+                if (apk != null && apk.exists() && ApkInstaller.canInstall(appContext)) {
+                    pendingInstallApk = null
+                    ApkInstaller.install(appContext, apk)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // 其他 App 分享进来的链接/图片：切到衣橱页，由 ClosetScreen 打开添加弹层并取走载荷
+    val sharedPending by SharedImportBus.pending.collectAsState()
+    LaunchedEffect(sharedPending) {
+        if (sharedPending != null) currentView = YigeView.CLOSET
+    }
+
+    LaunchedEffect(settings.lookbookActive) {
+        if (!lookbookActiveRestored) {
+            lookbookActiveRestored = true
+            lookbookController.goTo(settings.lookbookActive)
+        }
+    }
+    LaunchedEffect(lookbookController.active) {
+        container.settingsStore.setLookbookActive(lookbookController.active)
+    }
+
+    BackHandler(
+        enabled = sheetItem != null || lookbookController.detail != null ||
+            lookbookController.panel || lookbookController.cartOpen || settingsOpen || profileOpen,
+    ) {
+        when {
+            sheetItem != null -> sheetItem = null
+            profileOpen -> dismissProfile()
+            settingsOpen -> settingsOpen = false
+            lookbookController.detail != null -> lookbookController.closeDetail()
+            lookbookController.panel -> lookbookController.closePanel()
+            lookbookController.cartOpen -> lookbookController.toggleCart()
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(PageBg).systemBarsPadding()) {
+        // 页面内容整体挂 layerBackdrop：左侧玻璃任务栏折射的才是真实页面内容
+        Box(Modifier.fillMaxSize().layerBackdrop(railBackdrop)) {
+            Column(Modifier.fillMaxSize()) {
+                YigeTopBar(
+                    view = currentView,
+                    outfitCount = outfits.size,
+                    itemCount = items.size,
+                    lookbookCount = lookbookController.cart.size,
+                    onSearch = {
+                        currentView = YigeView.CLOSET
+                        searchFocusRequest++
+                    },
+                    onFilter = { toastHost.show("筛选：按季节 / 颜色 / 品类") },
+                    onMore = { toastHost.show("更多功能即将上线") },
+                    onBag = { lookbookController.toggleCart() },
+                    modifier = Modifier.padding(start = Dimens.RailWidth),
+                )
+
+                AnimatedContent(
+                    targetState = currentView,
+                    transitionSpec = {
+                        (fadeIn(tween(Motion.VIEW_SWITCH_MS)) + slideInVertically(tween(Motion.VIEW_SWITCH_MS)) { viewSlidePx })
+                            .togetherWith(fadeOut(tween(120)))
+                    },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    label = "viewSwitch",
+                ) { view ->
+                    when (view) {
+                        YigeView.DIARY -> InsetContent {
+                            DiaryScreen(
+                                container = container,
+                                toastHost = toastHost,
+                                onItemClick = { sheetItem = it },
+                            )
+                        }
+                        YigeView.CLOSET -> InsetContent {
+                            ClosetScreen(
+                                container = container,
+                                toastHost = toastHost,
+                                searchFocusRequest = searchFocusRequest,
+                                onItemClick = { sheetItem = it },
+                                onGoToFit = { ids ->
+                                    pendingFitItemIds = ids
+                                    currentView = YigeView.FIT
+                                },
+                                sharedImport = sharedPending,
+                                onSharedImportConsumed = { SharedImportBus.consume() },
+                            )
+                        }
+                        YigeView.FIT -> InsetContent {
+                            FitScreen(
+                                container = container,
+                                toastHost = toastHost,
+                                pendingItemIds = pendingFitItemIds,
+                                onPendingConsumed = { pendingFitItemIds = emptyList() },
+                            )
+                        }
+                        YigeView.LOOKBOOK -> ModelRingLookbook(
+                            // 陈列页全幅铺满，环形陈列从玻璃栏下穿过，透镜折射真实画面
+                            modifier = Modifier.fillMaxSize(),
+                            options = LookbookOptions(
+                                looks = lookbookLooks,
+                                chrome = Chrome.NONE,
+                                background = 0xFFF5F5F7,
+                                brand = "衣格",
+                                dropName = "2026 冬季系列",
+                                currency = settings.currency,
+                                bundleDiscount = 0.1f,
+                                autoplay = settings.autoplay,
+                                autoplayInterval = 6000,
+                                reducedMotion = settings.reduceMotion || container.settingsStore.systemAnimationsDisabled(),
+                                active = settings.lookbookActive,
+                                onLookOpen = { look, _ -> toastHost.show("${look.name} · 点圆点看单品") },
+                                customLookIds = settings.customLookIds,
+                                onReplaceFigure = { look, _ ->
+                                    pendingReplaceLook = look
+                                    pickImageLauncher.launch("image/*")
+                                },
+                                onResetFigure = { look, _ ->
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { LookFigureStore.remove(appContext, look.id) }
+                                        container.settingsStore.removeCustomLookId(look.id)
+                                        lookImageRevision++
+                                        toastHost.show("已恢复「${look.name}」默认人体图")
+                                    }
+                                },
+                                onCartChange = { cart ->
+                                    toastHost.show(
+                                        if (cart.isEmpty()) "购物袋已清空"
+                                        else "购物袋 ${cart.size} 件 · ${Formats.price(settings.currency, cart.sumOf { it.price })}"
+                                    )
+                                },
+                            ),
+                            state = lookbookController,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 悬浮液态玻璃任务栏
+        val railAvatarFile = remember(settings.avatarName) { AvatarStore.existing(appContext, settings.avatarName) }
+        YigeRail(
+            current = currentView,
+            onSelect = { currentView = it },
+            onSettings = { settingsOpen = true },
+            nickname = settings.nickname,
+            avatarFile = railAvatarFile,
+            onAvatarClick = {
+                pendingAvatarName = null
+                profileOpen = true
+            },
+            backdrop = railBackdrop,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = RailGlassSpec.Margin, top = RailGlassSpec.Margin, bottom = RailGlassSpec.Margin)
+                .fillMaxHeight()
+                .width(RailGlassSpec.CapsuleWidth),
+        )
+
+        toastHost.Host()
+    }
+
+    sheetItem?.let { item ->
+        ItemDetailSheet(
+            item = item,
+            lastWornDate = outfits.firstOrNull()?.outfit?.date?.let(Formats::ymd) ?: "—",
+            onDismiss = { sheetItem = null },
+        )
+    }
+
+    if (settingsOpen) {
+        SettingsSheet(
+            container = container,
+            onDismiss = { settingsOpen = false },
+            toastHost = toastHost,
+            updateState = updateState,
+            onCheckUpdate = checkUpdate,
+            onDownloadUpdate = downloadUpdate,
+            onInstallUpdate = installApk,
+            onOpenUrl = openReleaseUrl,
+        )
+    }
+
+    if (profileOpen) {
+        val avatarName = pendingAvatarName ?: settings.avatarName
+        val avatarFile = remember(avatarName, profileOpen) { AvatarStore.existing(appContext, avatarName) }
+        ProfileSheet(
+            nickname = settings.nickname,
+            avatarFile = avatarFile,
+            onPickAvatar = { avatarPicker.launch("image/*") },
+            onRemoveAvatar = {
+                val old = pendingAvatarName
+                if (old != null && old.isNotBlank() && old != settings.avatarName) {
+                    scope.launch(Dispatchers.IO) { AvatarStore.remove(appContext, old) }
+                }
+                pendingAvatarName = ""
+            },
+            onDismiss = dismissProfile,
+            onSave = saveProfile,
+        )
+    }
+
+    when (val cs = cutoutState) {
+        is CutoutUiState.Idle -> Unit
+        is CutoutUiState.Processing -> CutoutProcessingDialog(cs.lookName, cs.completing, cs.external)
+        is CutoutUiState.Ready -> CutoutPreviewDialog(
+            state = cs,
+            onApply = {
+                cutoutState = CutoutUiState.Idle
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) { LookFigureStore.save(appContext, cs.lookId, cs.cutout) }
+                    if (ok) {
+                        container.settingsStore.addCustomLookId(cs.lookId)
+                        lookImageRevision++
+                        toastHost.show("已更换「${cs.lookName}」人体图")
+                    } else {
+                        toastHost.show("保存人体图失败，请重试")
+                    }
+                }
+            },
+            onRetry = {
+                cutoutState = CutoutUiState.Idle
+                defaultLooks.firstOrNull { it.id == cs.lookId }?.let { look ->
+                    pendingReplaceLook = look
+                    pickImageLauncher.launch("image/*")
+                }
+            },
+            onCancel = { cutoutState = CutoutUiState.Idle },
+        )
+    }
+}
+
+/** 页面内容避让左侧悬浮玻璃任务栏 */
+@Composable
+private fun InsetContent(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().padding(start = Dimens.RailWidth)) {
+        content()
+    }
+}
+
+@Composable
+private fun YigeTopBar(
+    view: YigeView,
+    outfitCount: Int,
+    itemCount: Int,
+    lookbookCount: Int,
+    onSearch: () -> Unit,
+    onFilter: () -> Unit,
+    onMore: () -> Unit,
+    onBag: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val title = when (view) {
+        YigeView.DIARY -> "穿搭日记"
+        YigeView.CLOSET -> "衣橱"
+        YigeView.FIT -> "虚拟试穿"
+        YigeView.LOOKBOOK -> "环形陈列"
+    }
+    val subtitle = when (view) {
+        YigeView.DIARY -> "共 $outfitCount 套"
+        YigeView.CLOSET -> "$itemCount 件单品"
+        YigeView.FIT -> "保留姿势与场景"
+        YigeView.LOOKBOOK -> "拖动旋转 · 点人物看单品"
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(Dimens.TopBarHeight)
+            .padding(horizontal = Dimens.PagePaddingHTablet),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column {
+            Text(title, style = com.yige.tablet.ui.theme.TopBarTitleStyle)
+            Text(subtitle, style = com.yige.tablet.ui.theme.TopBarSubtitleStyle)
+        }
+        Spacer(Modifier.weight(1f))
+        if (view == YigeView.LOOKBOOK) {
+            Row(
+                modifier = Modifier
+                    .height(28.dp)
+                    .clip(ButtonShape)
+                    .background(FillGray)
+                    .clickable(onClick = onBag)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                YigeIcon(YigeIcons.Bag, tint = Ink, size = 14.dp)
+                Spacer(Modifier.width(6.dp))
+                Text("购物袋 $lookbookCount", style = com.yige.tablet.ui.theme.NumberStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.W500, color = Ink))
+            }
+            Spacer(Modifier.width(8.dp))
+        }
+        IconButton(YigeIcons.Search, onClick = onSearch, contentDescription = "搜索")
+        IconButton(YigeIcons.Filter, onClick = onFilter, contentDescription = "筛选")
+        IconButton(YigeIcons.More, onClick = onMore, contentDescription = "更多")
+    }
+}
+
+private data class AiProviderPreset(val id: String, val label: String, val baseUrl: String, val model: String)
+
+private val aiProviderPresets = listOf(
+    AiProviderPreset(ExternalAiClient.PROVIDER_LOCAL, "本机补全", "", ""),
+    AiProviderPreset(ExternalAiClient.PROVIDER_OPENAI, "OpenAI", "https://api.openai.com/v1", "gpt-image-1"),
+    AiProviderPreset(ExternalAiClient.PROVIDER_DEEPSEEK, "DeepSeek", "https://api.deepseek.com", "deepseek-chat"),
+    AiProviderPreset(ExternalAiClient.PROVIDER_CUSTOM, "自定义", "", ""),
+)
+
+/** 设置：iOS 分组列表 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsSheet(
+    container: AppContainer,
+    onDismiss: () -> Unit,
+    toastHost: ToastHost,
+    updateState: UpdateUiState,
+    onCheckUpdate: (String) -> Unit,
+    onDownloadUpdate: (GitHubUpdater.Release) -> Unit,
+    onInstallUpdate: (File) -> Unit,
+    onOpenUrl: (String) -> Unit,
+) {
+    val settings by container.settingsStore.settings.collectAsState(initial = com.yige.tablet.data.prefs.YigeSettings())
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    var repoInput by remember(settings.updateRepo) { mutableStateOf(settings.updateRepo) }
+    var aiProvider by remember(settings.aiProvider) { mutableStateOf(settings.aiProvider) }
+    var aiApiKey by remember(settings.aiApiKey) { mutableStateOf(settings.aiApiKey) }
+    var aiBaseUrl by remember(settings.aiBaseUrl) { mutableStateOf(settings.aiBaseUrl) }
+    var aiModel by remember(settings.aiModel) { mutableStateOf(settings.aiModel) }
+
+    IosModalSheet(title = "设置", onDismiss = onDismiss, confirmLabel = "完成", onConfirm = onDismiss) {
+        GroupContainer(Modifier.fillMaxWidth()) {
+            ListRow("自动播放", subtitle = "陈列页每 6 秒切换一套", trailing = {
+                IosSwitch(checked = settings.autoplay, onCheckedChange = { v -> scope.launch { container.settingsStore.setAutoplay(v) } })
+            })
+            Hairline()
+            ListRow("减弱动效", trailing = {
+                IosSwitch(checked = settings.reduceMotion, onCheckedChange = { v -> scope.launch { container.settingsStore.setReduceMotion(v) } })
+            })
+            Hairline()
+            ListRow("默认货币", value = settings.currency)
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "AI 补全全身（半身照 → 全身照）",
+            style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, fontWeight = FontWeight.W600, color = Ink3),
+            modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
+        )
+        GroupContainer(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    aiProviderPresets.forEach { preset ->
+                        YigeChip(
+                            label = preset.label,
+                            selected = aiProvider == preset.id,
+                            onClick = {
+                                aiProvider = preset.id
+                                if (preset.id == ExternalAiClient.PROVIDER_OPENAI || preset.id == ExternalAiClient.PROVIDER_DEEPSEEK) {
+                                    aiBaseUrl = preset.baseUrl
+                                    aiModel = preset.model
+                                }
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    when (aiProvider) {
+                        ExternalAiClient.PROVIDER_LOCAL -> "使用本机模板补全，离线可用、不消耗额度。"
+                        ExternalAiClient.PROVIDER_DEEPSEEK ->
+                            "DeepSeek 官方接口目前为对话模型，不直接出图；如该地址/模型不支持图像编辑，会自动回退本机 AI 补全。也可填写支持 /images/edits 的中转地址。"
+                        else -> "调用 OpenAI 兼容的 /images/edits 图像编辑接口，把半身照扩图为全身照；失败时自动回退本机 AI 补全。"
+                    },
+                    style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 17.sp, color = Ink3),
+                )
+                if (aiProvider != ExternalAiClient.PROVIDER_LOCAL) {
+                    Spacer(Modifier.height(10.dp))
+                    SettingsField(label = "API Key", value = aiApiKey, onValueChange = { aiApiKey = it.trim() }, placeholder = "sk-...", masked = true)
+                    Spacer(Modifier.height(8.dp))
+                    SettingsField(label = "Base URL", value = aiBaseUrl, onValueChange = { aiBaseUrl = it.trim() }, placeholder = "https://api.openai.com/v1")
+                    Spacer(Modifier.height(8.dp))
+                    SettingsField(label = "模型", value = aiModel, onValueChange = { aiModel = it.trim() }, placeholder = "gpt-image-1")
+                }
+                Spacer(Modifier.height(10.dp))
+                PrimaryButton(
+                    text = "保存 AI 配置",
+                    onClick = {
+                        val provider = aiProvider
+                        val key = aiApiKey.trim()
+                        val base = aiBaseUrl.trim()
+                        val model = aiModel.trim()
+                        if (provider != ExternalAiClient.PROVIDER_LOCAL && (key.isEmpty() || base.isEmpty() || model.isEmpty())) {
+                            toastHost.show("请填写完整的 API Key、Base URL 和模型")
+                        } else {
+                            scope.launch {
+                                container.settingsStore.setAiConfig(provider, key, base, model)
+                                toastHost.show(
+                                    if (provider == ExternalAiClient.PROVIDER_LOCAL) "已切换为本机 AI 补全"
+                                    else "外部 AI 配置已保存"
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "· API Key 仅保存在本机，不会上传到其他服务器\n· 仅在替换人体图并识别为半身照时调用",
+                    style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, lineHeight = 16.sp, color = Ink3),
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "版本更新",
+            style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, fontWeight = FontWeight.W600, color = Ink3),
+            modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
+        )
+        GroupContainer(Modifier.fillMaxWidth()) {
+            ListRow("当前版本", subtitle = "通过 GitHub Releases 更新", value = "v${BuildConfig.VERSION_NAME}")
+            Hairline()
+            Column(Modifier.padding(12.dp)) {
+                SettingsField(
+                    label = "更新仓库（GitHub 所有者/仓库名）",
+                    value = repoInput,
+                    onValueChange = { repoInput = it.trim() },
+                    placeholder = "hello199-bye/yige",
+                )
+                Spacer(Modifier.height(10.dp))
+                when (val st = updateState) {
+                    is UpdateUiState.Idle -> {
+                        Text(
+                            "点击「检查更新」读取仓库最新 Release；有新版本时下载 APK 并调起系统安装器。",
+                            style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 17.sp, color = Ink3),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        PrimaryButton("检查更新", onClick = { onCheckUpdate(repoInput) }, modifier = Modifier.fillMaxWidth())
+                    }
+                    is UpdateUiState.Checking -> {
+                        Text("正在检查 GitHub 最新版本…", style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 17.sp, color = Ink3))
+                        Spacer(Modifier.height(10.dp))
+                        PrimaryButton("正在检查…", onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth())
+                    }
+                    is UpdateUiState.UpToDate -> {
+                        Text(
+                            "已是最新版本（当前 v${st.current}，仓库最新 ${st.latestTag}）",
+                            style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 17.sp, color = Ink3),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        PrimaryButton("重新检查", onClick = { onCheckUpdate(repoInput) }, modifier = Modifier.fillMaxWidth())
+                    }
+                    is UpdateUiState.Available -> {
+                        val r = st.release
+                        ReleaseInfo(r)
+                        Spacer(Modifier.height(10.dp))
+                        if (r.apkUrl != null) {
+                            PrimaryButton(
+                                text = "下载并安装 v${r.version}" + if (r.apkSize > 0) "（${formatBytes(r.apkSize)}）" else "",
+                                onClick = { onDownloadUpdate(r) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            SecondaryButton("查看 GitHub 发布页", onClick = { onOpenUrl(r.pageUrl) }, modifier = Modifier.fillMaxWidth())
+                        } else {
+                            Text(
+                                "该 Release 未附带 .apk 资产，请在发布页手动下载安装，或重新上传带 APK 的 Release。",
+                                style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 17.sp, color = Ink3),
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            PrimaryButton("前往 GitHub 发布页", onClick = { onOpenUrl(r.pageUrl) }, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    is UpdateUiState.Downloading -> {
+                        Text(
+                            if (st.progress >= 0f) "正在下载 v${st.release.version}… ${(st.progress * 100).roundToInt()}%"
+                            else "正在下载 v${st.release.version}…",
+                            style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 17.sp, color = Ink2),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Box(Modifier.fillMaxWidth().height(4.dp).clip(ButtonShape).background(FillGray)) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(if (st.progress >= 0f) st.progress.coerceIn(0f, 1f) else 0.2f)
+                                    .fillMaxHeight()
+                                    .background(Ink),
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        PrimaryButton("正在下载…", onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth())
+                    }
+                    is UpdateUiState.Downloaded -> {
+                        Text(
+                            "已下载 v${st.release.version}（${st.apk.name}）。如未弹出系统安装器，请点击下方按钮。",
+                            style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 17.sp, color = Ink3),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        PrimaryButton("打开系统安装器", onClick = { onInstallUpdate(st.apk) }, modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(8.dp))
+                        SecondaryButton("查看 GitHub 发布页", onClick = { onOpenUrl(st.release.pageUrl) }, modifier = Modifier.fillMaxWidth())
+                    }
+                    is UpdateUiState.Failed -> {
+                        Text(
+                            st.message,
+                            style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 17.sp, color = DangerText),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        val r = st.release
+                        if (r != null && r.apkUrl != null) {
+                            PrimaryButton("重试下载 v${r.version}", onClick = { onDownloadUpdate(r) }, modifier = Modifier.fillMaxWidth())
+                        } else {
+                            PrimaryButton("重新检查", onClick = { onCheckUpdate(repoInput) }, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "· 更新包从 GitHub 公开仓库的 Releases 下载，安装时由系统校验签名\n· 若提示「不允许安装未知应用」，按系统引导授权后会自动继续",
+            style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, lineHeight = 16.sp, color = Ink3),
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
+        Spacer(Modifier.height(16.dp))
+        GroupContainer(Modifier.fillMaxWidth()) {
+            ListRow("清除缓存", showChevron = true, onClick = {
+                scope.launch(Dispatchers.IO) {
+                    runCatching {
+                        File(context.filesDir, "results").deleteRecursively()
+                        context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+                    }
+                    withContext(Dispatchers.Main) { toastHost.show("缓存已清除") }
+                }
+            })
+            Hairline()
+            ListRow("重置数据", titleColor = DangerText, showChevron = true, onClick = {
+                scope.launch(Dispatchers.IO) {
+                    runCatching {
+                        container.database.clearAllTables()
+                        Seed.seedIfEmpty(container.database)
+                    }
+                    withContext(Dispatchers.Main) { toastHost.show("数据已重置") }
+                }
+            })
+        }
+    }
+}
+
+/** 设置项输入框：浅灰底圆角，可密码掩码 */
+@Composable
+private fun SettingsField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    masked: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.fillMaxWidth()) {
+        Text(label, style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.W500, color = Ink2))
+        Spacer(Modifier.height(4.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = TextStyle(fontFamily = YigeSans, fontSize = 13.sp, color = Ink),
+            cursorBrush = SolidColor(Ink),
+            visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
+            modifier = Modifier.fillMaxWidth(),
+            decorationBox = { inner ->
+                Box(
+                    Modifier.fillMaxWidth().height(38.dp).clip(FieldShape).background(FillGray).padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (value.isEmpty()) {
+                        Text(placeholder, style = TextStyle(fontFamily = YigeSans, fontSize = 13.sp, color = Ink3))
+                    }
+                    inner()
+                }
+            },
+        )
+    }
+}
+
+/** 新版本信息：版本号、标题、发布说明（最多 6 行） */
+@Composable
+private fun ReleaseInfo(release: GitHubUpdater.Release) {
+    Column(
+        Modifier.fillMaxWidth().clip(FieldShape).background(FillGray).padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "发现新版本 ${release.tag}",
+                style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, fontWeight = FontWeight.W600, color = Ink),
+                modifier = Modifier.weight(1f),
+            )
+            if (release.publishedAt.isNotBlank()) {
+                Text(release.publishedAt, style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, color = Ink3))
+            }
+        }
+        if (release.title.isNotBlank() && release.title != release.tag) {
+            Spacer(Modifier.height(2.dp))
+            Text(release.title, style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, color = Ink2))
+        }
+        if (release.notes.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                release.notes,
+                style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 17.sp, color = Ink2),
+                maxLines = 6,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / 1048576.0)
+    bytes >= 1024L -> "%.0f KB".format(bytes / 1024.0)
+    else -> "$bytes B"
+}
+
+private const val NICKNAME_MAX_LENGTH = 16
+
+/** 个人资料弹层：点击左下角头像进入，可更换头像（相册选图，居中裁方）与昵称 */
+@Composable
+private fun ProfileSheet(
+    nickname: String,
+    avatarFile: File?,
+    onPickAvatar: () -> Unit,
+    onRemoveAvatar: () -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var inputName by remember { mutableStateOf(nickname) }
+    var nicknameFocused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+
+    val pressInteraction = remember { MutableInteractionSource() }
+    val pressed by pressInteraction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 700f),
+        label = "avatarPress",
+    )
+    val ringColor by animateColorAsState(
+        targetValue = if (nicknameFocused) Ink.copy(alpha = 0.24f) else Color.Transparent,
+        animationSpec = tween(160),
+        label = "nicknameRing",
+    )
+    val fullName = inputName.length >= NICKNAME_MAX_LENGTH
+
+    IosModalSheet(
+        title = "个人资料",
+        onDismiss = onDismiss,
+        confirmLabel = "保存",
+        cancelLabel = "取消",
+        onConfirm = {
+            focusManager.clearFocus()
+            onSave(inputName)
+        },
+    ) {
+        Column(
+            Modifier.fillMaxWidth().animateContentSize(tween(220)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(4.dp))
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(96.dp)
+                        .graphicsLayer {
+                            scaleX = pressScale
+                            scaleY = pressScale
+                        }
+                        .shadow(
+                            elevation = 14.dp,
+                            shape = CircleShape,
+                            clip = false,
+                            ambientColor = Ink.copy(alpha = 0.18f),
+                            spotColor = Ink.copy(alpha = 0.22f),
+                        )
+                        .clip(CircleShape)
+                        .background(FillGray2)
+                        .border(3.dp, Card, CircleShape)
+                        .clickable(
+                            interactionSource = pressInteraction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onPickAvatar,
+                        )
+                        .semantics { contentDescription = "更换头像" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Crossfade(
+                        targetState = avatarFile,
+                        modifier = Modifier.clearAndSetSemantics {},
+                        animationSpec = tween(220),
+                        label = "avatarCrossfade",
+                    ) { file ->
+                        if (file != null) {
+                            AsyncImage(
+                                model = file,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(Brush.verticalGradient(listOf(FillGray2, FillGray))),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    AvatarStore.initials(inputName),
+                                    style = TextStyle(
+                                        fontFamily = YigeSans, fontSize = 34.sp, lineHeight = 40.sp,
+                                        fontWeight = FontWeight.W600, letterSpacing = 0.5.sp, color = Ink,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+                // 右下角相机角标：提示头像可点击更换
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 2.dp, y = 2.dp)
+                        .size(30.dp)
+                        .shadow(
+                            elevation = 4.dp,
+                            shape = CircleShape,
+                            clip = false,
+                            ambientColor = Ink.copy(alpha = 0.20f),
+                            spotColor = Ink.copy(alpha = 0.20f),
+                        )
+                        .clip(CircleShape)
+                        .background(Card)
+                        .padding(2.dp)
+                        .clip(CircleShape)
+                        .background(Ink)
+                        .clickable(role = Role.Button, onClick = onPickAvatar)
+                        .semantics { contentDescription = "更换头像" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    YigeIcon(YigeIcons.Photo, tint = Color.White, size = 14.dp)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextActionButton("更换头像", onClick = onPickAvatar, prominent = true)
+                AnimatedVisibility(
+                    visible = avatarFile != null,
+                    enter = fadeIn(tween(160)) + expandHorizontally(tween(200)),
+                    exit = fadeOut(tween(120)) + shrinkHorizontally(tween(160)),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.padding(horizontal = 2.dp).width(1.dp).height(12.dp).background(LineColor))
+                        TextActionButton("移除头像", onClick = onRemoveAvatar, danger = true)
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                "昵称",
+                style = SectionHeaderStyle,
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 6.dp),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(CardShape)
+                    .background(Card)
+                    .border(1.dp, ringColor, CardShape),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BasicTextField(
+                        value = inputName,
+                        onValueChange = { inputName = it.take(NICKNAME_MAX_LENGTH) },
+                        singleLine = true,
+                        textStyle = TextStyle(fontFamily = YigeSans, fontSize = 15.sp, color = Ink),
+                        cursorBrush = SolidColor(Ink),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                        modifier = Modifier.weight(1f).onFocusChanged { nicknameFocused = it.isFocused },
+                        decorationBox = { inner ->
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                if (inputName.isEmpty()) {
+                                    Text(
+                                        "输入昵称",
+                                        style = TextStyle(fontFamily = YigeSans, fontSize = 15.sp, color = Ink3),
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                    if (inputName.isNotEmpty()) {
+                        IconButton(
+                            icon = YigeIcons.Close,
+                            onClick = { inputName = "" },
+                            contentDescription = "清空昵称",
+                            size = 28.dp,
+                            tint = Ink4,
+                        )
+                        Text(
+                            "${inputName.length}/$NICKNAME_MAX_LENGTH",
+                            style = NumberStyle.copy(
+                                fontSize = 11.sp,
+                                fontWeight = if (fullName) FontWeight.W600 else FontWeight.Normal,
+                                color = if (fullName) Ink2 else Ink3,
+                            ),
+                            modifier = Modifier.padding(start = 2.dp),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "头像与昵称仅保存在本机；未设置头像时，左下角显示昵称首字。",
+                style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 17.sp, color = Ink3),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            )
+        }
+    }
+}
