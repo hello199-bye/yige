@@ -16,11 +16,14 @@ import com.yige.tablet.data.db.ItemEntity
 import com.yige.tablet.data.db.OutfitEntity
 import com.yige.tablet.data.db.Seed
 import com.yige.tablet.data.repo.OutfitWithItems
+import com.yige.tablet.util.normalizeSeason
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -30,6 +33,26 @@ class FitViewModel(private val container: AppContainer) : ViewModel() {
 
     val outfits: StateFlow<List<OutfitWithItems>> = container.outfitRepository.observeOutfits()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val seasonFilterFlow = MutableStateFlow<String?>(null)
+
+    /** 按季节筛选展示的搭配（只影响「选择搭配」列表，不影响换装逻辑） */
+    var seasonFilter by mutableStateOf<String?>(null)
+        private set
+
+    val visibleOutfits: StateFlow<List<OutfitWithItems>> =
+        combine(outfits, seasonFilterFlow) { list, season ->
+            if (season == null) list else list.filter { normalizeSeason(it.outfit.season) == season }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun selectSeasonFilter(value: String?) {
+        seasonFilter = value
+        seasonFilterFlow.value = value
+    }
+
+    fun clearFitItems() {
+        fitItems = emptyList()
+    }
 
     var phase by mutableStateOf<FitPhase>(FitPhase.Idle)
         private set

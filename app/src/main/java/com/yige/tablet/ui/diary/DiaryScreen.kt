@@ -42,6 +42,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -76,6 +77,7 @@ import com.yige.tablet.ui.theme.PageBg
 import com.yige.tablet.ui.theme.YigeSans
 import com.yige.tablet.util.Formats
 import com.yige.tablet.util.ToastHost
+import com.yige.tablet.util.seasonLabel
 import java.time.LocalDate
 import java.time.format.TextStyle as JavaTextStyle
 import java.util.Locale
@@ -97,15 +99,6 @@ private fun dateHeader(date: LocalDate): String {
 /** 列表小图走 thumbs/ 缩略图（与陈列页同一套人体模型图，仅尺寸更小） */
 private fun figureThumb(path: String): String = path.replaceFirst("looks/", "thumbs/")
 
-/** 兼容旧数据库里持久化的英文季节 */
-private fun seasonLabel(season: String): String = when (season.trim().uppercase()) {
-    "SPRING" -> "春季"
-    "SUMMER" -> "夏季"
-    "AUTUMN", "FALL" -> "秋季"
-    "WINTER" -> "冬季"
-    else -> season
-}
-
 /**
  * 穿搭日记：按日期分组的列表（图左文右的白色卡片）；
  * 平板为左列表 + 右详情双栏，手机为单栏列表 + 底部弹层详情。
@@ -117,7 +110,7 @@ fun DiaryScreen(
     onItemClick: (ItemEntity) -> Unit,
 ) {
     val vm: DiaryViewModel = viewModel(factory = DiaryViewModel.factory(container))
-    val outfits by vm.outfits.collectAsState()
+    val outfits by vm.visibleOutfits.collectAsState()
     val figures by vm.figures.collectAsState()
 
     var selectedId by remember { mutableStateOf<String?>(null) }
@@ -148,6 +141,10 @@ fun DiaryScreen(
                     sheetOpen = true
                 },
                 modifier = Modifier.fillMaxSize(),
+                emptyTitle = if (vm.hasActiveFilter) "没有符合筛选条件的穿搭" else "还没有穿搭记录",
+                emptyAction = if (vm.hasActiveFilter) {
+                    { SecondaryButton("清除筛选", onClick = { vm.resetFilter() }) }
+                } else null,
             )
             if (sheetOpen && selected != null) {
                 IosModalSheet(
@@ -163,10 +160,10 @@ fun DiaryScreen(
                         generating = vm.generating,
                         progress = vm.generatingProgress,
                         previewHeight = 260.dp,
-                        onGenerate = { vm.generate360() },
+                        onGenerate = { vm.generate360(selected) },
                         onShare = { toastHost.show("已保存到相册") },
                         onDelete = {
-                            vm.deleteCurrent()
+                            vm.deleteOutfit(selected.id)
                             sheetOpen = false
                             toastHost.show("已删除这一套记录")
                         },
@@ -181,6 +178,10 @@ fun DiaryScreen(
                     selectedId = selected?.id,
                     onSelect = { selectedId = it },
                     modifier = Modifier.width(Dimens.DiaryListWidth).fillMaxHeight(),
+                    emptyTitle = if (vm.hasActiveFilter) "没有符合筛选条件的穿搭" else "还没有穿搭记录",
+                    emptyAction = if (vm.hasActiveFilter) {
+                        { SecondaryButton("清除筛选", onClick = { vm.resetFilter() }) }
+                    } else null,
                 )
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     if (selected != null) {
@@ -193,10 +194,10 @@ fun DiaryScreen(
                                     generating = vm.generating,
                                     progress = vm.generatingProgress,
                                     previewHeight = 300.dp,
-                                    onGenerate = { vm.generate360() },
+                                    onGenerate = { vm.generate360(selected) },
                                     onShare = { toastHost.show("已保存到相册") },
                                     onDelete = {
-                                        vm.deleteCurrent()
+                                        vm.deleteOutfit(selected.id)
                                         toastHost.show("已删除这一套记录")
                                     },
                                     onItemClick = onItemClick,
@@ -205,7 +206,10 @@ fun DiaryScreen(
                         }
                     } else {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("选择左侧一套穿搭查看详情", style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink3))
+                            Text(
+                                if (outfits.isEmpty() && vm.hasActiveFilter) "没有符合筛选条件的穿搭" else "选择左侧一套穿搭查看详情",
+                                style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink3),
+                            )
                         }
                     }
                 }
@@ -221,7 +225,27 @@ private fun DiaryList(
     selectedId: String?,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    emptyTitle: String = "还没有穿搭记录",
+    emptyAction: (@Composable () -> Unit)? = null,
 ) {
+    if (outfits.isEmpty()) {
+        Column(
+            modifier = modifier.fillMaxSize().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                emptyTitle,
+                style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink3),
+                textAlign = TextAlign.Center,
+            )
+            if (emptyAction != null) {
+                Spacer(Modifier.height(12.dp))
+                emptyAction()
+            }
+        }
+        return
+    }
     val grouped = remember(outfits) { outfits.groupBy { it.outfit.date } }
     LazyColumn(
         modifier = modifier,

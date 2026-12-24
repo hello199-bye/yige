@@ -48,6 +48,8 @@ data class LookbookOptions(
     val onDeleteFigure: (Look, Int) -> Unit = { _, _ -> },
     /** 请求为陈列单品重新选择关联的衣橱单品（宿主弹出衣橱选择器） */
     val onLinkPiece: (Look, LookPiece) -> Unit = { _, _ -> },
+    /** 请求修改人物昵称（name 为空串表示恢复默认名称） */
+    val onRenameLook: (Look, String) -> Unit = { _, _ -> },
 )
 
 /**
@@ -153,6 +155,10 @@ class LookbookController(initialActive: Int = 0) {
 
     fun toggleCart() {
         cartOpen = !cartOpen
+    }
+
+    fun closeCart() {
+        cartOpen = false
     }
 
     fun pause() {

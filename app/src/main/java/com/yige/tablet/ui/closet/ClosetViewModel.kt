@@ -13,17 +13,77 @@ import com.yige.tablet.data.closet.GarmentImageStore
 import com.yige.tablet.data.closet.SharePrefill
 import com.yige.tablet.data.closet.SharedLinkImporter
 import com.yige.tablet.data.db.ItemEntity
+import com.yige.tablet.util.Formats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class ClosetFilter(val category: String? = null, val query: String = "")
+enum class ClosetSort(val label: String) {
+    DEFAULT("默认"),
+    PRICE_ASC("价格从低到高"),
+    PRICE_DESC("价格从高到低"),
+    WORN_DESC("穿过最多"),
+    NEWEST("最近添加"),
+}
+
+enum class PriceBand(val label: String) {
+    ALL("全部"),
+    UNPRICED("未定价"),
+    UNDER_100("100 以下"),
+    FROM_100_TO_200("100–200"),
+    OVER_200("200 以上"),
+}
+
+data class ClosetFilter(
+    val category: String? = null,
+    val query: String = "",
+    val priceBand: PriceBand = PriceBand.ALL,
+    val colorName: String? = null,
+    val sort: ClosetSort = ClosetSort.DEFAULT,
+)
+
+/** 在数据库查询（品类 + 关键词）结果上叠加价格区间 / 颜色 / 排序 */
+internal fun applyClosetFilter(items: List<ItemEntity>, filter: ClosetFilter): List<ItemEntity> {
+    val filtered = items.filter { item ->
+        val priceOk = when (filter.priceBand) {
+            PriceBand.ALL -> true
+            PriceBand.UNPRICED -> item.price <= 0.0
+            PriceBand.UNDER_100 -> item.price > 0.0 && item.price < 100.0
+            PriceBand.FROM_100_TO_200 -> item.price >= 100.0 && item.price <= 200.0
+            PriceBand.OVER_200 -> item.price > 200.0
+        }
+        val colorOk = filter.colorName == null || item.colorName == filter.colorName
+        priceOk && colorOk
+    }
+    return when (filter.sort) {
+        ClosetSort.DEFAULT -> filtered
+        ClosetSort.PRICE_ASC -> filtered.sortedWith(
+            compareBy<ItemEntity> { if (it.price <= 0.0) Double.MAX_VALUE else it.price }.thenBy { it.createdAt },
+        )
+        ClosetSort.PRICE_DESC -> filtered.sortedWith(
+            compareByDescending<ItemEntity> { it.price }.thenByDescending { it.createdAt },
+        )
+        ClosetSort.WORN_DESC -> filtered.sortedWith(
+            compareByDescending<ItemEntity> { it.timesWorn }.thenBy { it.createdAt },
+        )
+        ClosetSort.NEWEST -> filtered.sortedByDescending { it.createdAt }
+    }
+}
+
+/** 复制衣橱清单用的纯文本：每行「名称 · 品类 · 颜色 · 价格」 */
+internal fun closetExportText(items: List<ItemEntity>, currency: String): String =
+    items.joinToString("\n") { item ->
+        val category = closetCategoryZh[item.category] ?: item.category
+        val price = if (item.price > 0.0) Formats.price(currency, item.price) else "未定价"
+        "${item.nameZh} · $category · ${item.colorName} · $price"
+    }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ClosetViewModel(private val container: AppContainer) : ViewModel() {
@@ -31,7 +91,14 @@ class ClosetViewModel(private val container: AppContainer) : ViewModel() {
     private val filter = MutableStateFlow(ClosetFilter())
 
     val items: StateFlow<List<ItemEntity>> = filter
-        .flatMapLatest { container.itemRepository.searchItems(it.category, it.query.trim()) }
+        .flatMapLatest { f ->
+            container.itemRepository.searchItems(f.category, f.query.trim())
+                .map { list -> applyClosetFilter(list, f) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** 全部单品（供筛选面板列出可选颜色） */
+    val allItems: StateFlow<List<ItemEntity>> = container.itemRepository.observeItems()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     var category by mutableStateOf<String?>(null)
@@ -39,6 +106,23 @@ class ClosetViewModel(private val container: AppContainer) : ViewModel() {
 
     var query by mutableStateOf("")
         private set
+
+    var priceBand by mutableStateOf(PriceBand.ALL)
+        private set
+
+    var colorName by mutableStateOf<String?>(null)
+        private set
+
+    var sort by mutableStateOf(ClosetSort.DEFAULT)
+        private set
+
+    /** 筛选面板里生效的条件（不含页面上直接可见的品类胶囊与搜索词） */
+    val hasActiveSheetFilters: Boolean
+        get() = priceBand != PriceBand.ALL || colorName != null || sort != ClosetSort.DEFAULT
+
+    /** 任一筛选 / 搜索条件生效 */
+    val hasAnyFilter: Boolean
+        get() = category != null || query.isNotEmpty() || hasActiveSheetFilters
 
     var selected by mutableStateOf<Set<String>>(emptySet())
         private set
@@ -75,6 +159,39 @@ class ClosetViewModel(private val container: AppContainer) : ViewModel() {
     fun updateQuery(value: String) {
         query = value
         filter.value = filter.value.copy(query = value)
+    }
+
+    fun selectPriceBand(value: PriceBand) {
+        priceBand = value
+        filter.value = filter.value.copy(priceBand = value)
+    }
+
+    fun selectColorName(value: String?) {
+        colorName = value
+        filter.value = filter.value.copy(colorName = value)
+    }
+
+    fun selectSort(value: ClosetSort) {
+        sort = value
+        filter.value = filter.value.copy(sort = value)
+    }
+
+    /** 只重置筛选面板里的条件（价格 / 颜色 / 排序），保留品类胶囊与搜索词 */
+    fun resetSheetFilters() {
+        priceBand = PriceBand.ALL
+        colorName = null
+        sort = ClosetSort.DEFAULT
+        filter.value = filter.value.copy(priceBand = PriceBand.ALL, colorName = null, sort = ClosetSort.DEFAULT)
+    }
+
+    /** 重置全部筛选条件（品类 / 搜索 / 价格 / 颜色 / 排序） */
+    fun resetAllFilters() {
+        category = null
+        query = ""
+        priceBand = PriceBand.ALL
+        colorName = null
+        sort = ClosetSort.DEFAULT
+        filter.value = ClosetFilter()
     }
 
     fun toggleSelect(id: String) {
@@ -186,9 +303,10 @@ class ClosetViewModel(private val container: AppContainer) : ViewModel() {
     fun addItem(item: ItemEntity) {
         viewModelScope.launch {
             container.itemRepository.add(item)
-            // 新单品的品类/名称可能不匹配当前筛选，切回「全部」并清空搜索，保证添加后立刻可见
+            // 新单品的品类/名称/价格可能不匹配当前筛选，清掉所有筛选与搜索，保证添加后立刻可见
             if (category != null) selectCategory(null)
             if (query.isNotEmpty()) updateQuery("")
+            resetSheetFilters()
         }
     }
 

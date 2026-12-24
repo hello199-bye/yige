@@ -72,6 +72,7 @@ import com.yige.tablet.ui.components.Hairline
 import com.yige.tablet.ui.components.IosModalSheet
 import com.yige.tablet.ui.components.PageContainer
 import com.yige.tablet.ui.components.SecondaryButton
+import com.yige.tablet.ui.components.TextActionButton
 import com.yige.tablet.ui.components.YigeChip
 import com.yige.tablet.ui.components.YigeIcon
 import com.yige.tablet.ui.components.YigeSearchField
@@ -233,33 +234,65 @@ fun ClosetScreen(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            // 网格
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(if (compact) Dimens.GridMinCellCompact else Dimens.GridMinCell),
-                state = gridState,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.GridGap),
-                verticalArrangement = Arrangement.spacedBy(Dimens.GridGap),
-                contentPadding = PaddingValues(bottom = 96.dp),
-            ) {
-                items(items, key = { it.id }) { item ->
-                    ItemCard(
-                        item = item,
-                        selected = item.id in vm.selected,
-                        onClick = { vm.toggleSelect(item.id) },
-                        onViewDetail = { onItemClick(item) },
-                        onEdit = {
-                            vm.discardPendingImage()
-                            vm.clearShareState()
-                            editingItem = item
-                            dialogOpen = true
-                        },
-                        onDelete = {
-                            vm.deleteItem(item.id)
-                            toastHost.show("已删除「${item.nameZh}」")
-                        },
-                        currency = currency,
+            val activeSummary = buildList {
+                if (vm.priceBand != PriceBand.ALL) add(vm.priceBand.label)
+                vm.colorName?.let { add(it) }
+                if (vm.sort != ClosetSort.DEFAULT) add(vm.sort.label)
+            }.joinToString(" · ")
+            if (activeSummary.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "已筛选：$activeSummary",
+                        style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, color = Ink3),
+                        modifier = Modifier.weight(1f),
                     )
+                    TextActionButton("清除", onClick = { vm.resetSheetFilters() })
+                }
+            }
+            // 网格
+            if (items.isEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().weight(1f).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        if (vm.hasAnyFilter) "没有符合条件的单品" else "衣橱还是空的，点右下角「+」添加",
+                        style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, lineHeight = 20.sp, color = Ink3),
+                    )
+                    if (vm.hasAnyFilter) {
+                        Spacer(Modifier.height(12.dp))
+                        SecondaryButton("清除筛选", onClick = { vm.resetAllFilters() })
+                    }
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(if (compact) Dimens.GridMinCellCompact else Dimens.GridMinCell),
+                    state = gridState,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.GridGap),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.GridGap),
+                    contentPadding = PaddingValues(bottom = 96.dp),
+                ) {
+                    items(items, key = { it.id }) { item ->
+                        ItemCard(
+                            item = item,
+                            selected = item.id in vm.selected,
+                            onClick = { vm.toggleSelect(item.id) },
+                            onViewDetail = { onItemClick(item) },
+                            onEdit = {
+                                vm.discardPendingImage()
+                                vm.clearShareState()
+                                editingItem = item
+                                dialogOpen = true
+                            },
+                            onDelete = {
+                                vm.deleteItem(item.id)
+                                toastHost.show("已删除「${item.nameZh}」")
+                            },
+                            currency = currency,
+                        )
+                    }
                 }
             }
         }

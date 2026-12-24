@@ -10,6 +10,11 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
@@ -35,6 +40,20 @@ internal fun parsePieceLinks(raw: String?): Map<String, String> =
 internal fun encodePieceLinks(links: Map<String, String>): String =
     links.entries.joinToString(",") { e -> "${e.key}=${e.value}" }
 
+/** 陈列人物自定义昵称：lookId → 昵称（JSON 存储，昵称可含标点/空格/等号） */
+internal fun parseLookNicknames(raw: String?): Map<String, String> {
+    if (raw.isNullOrBlank()) return emptyMap()
+    return runCatching {
+        Json.parseToJsonElement(raw).jsonObject.mapNotNull { (key, value) ->
+            val name = value.jsonPrimitive.content
+            if (name.isBlank()) null else key to name
+        }.toMap()
+    }.getOrDefault(emptyMap())
+}
+
+internal fun encodeLookNicknames(names: Map<String, String>): String =
+    buildJsonObject { names.forEach { (id, name) -> put(id, JsonPrimitive(name)) } }.toString()
+
 data class YigeSettings(
     val autoplay: Boolean = true,
     val reduceMotion: Boolean = false,
@@ -50,6 +69,8 @@ data class YigeSettings(
     val addedLooks: List<ExtraLook> = emptyList(),
     /** 陈列单品手动关联的衣橱单品：key = lookId/pieceId，value = 衣橱单品 id */
     val pieceLinks: Map<String, String> = emptyMap(),
+    /** 陈列人物自定义昵称：lookId → 昵称（缺省时用人物默认名） */
+    val lookNicknames: Map<String, String> = emptyMap(),
     /** 半身照 AI 补全全身：local = 本机模板离线补全；openai / deepseek / custom = 外部 AI */
     val aiProvider: String = "local",
     val aiApiKey: String = "",
@@ -74,6 +95,7 @@ class SettingsStore(private val context: Context) {
         val deletedLookIds = stringPreferencesKey("deletedLookIds")
         val addedLooks = stringPreferencesKey("addedLooks")
         val pieceLinks = stringPreferencesKey("pieceLinks")
+        val lookNicknames = stringPreferencesKey("lookNicknames")
         val aiProvider = stringPreferencesKey("aiProvider")
         val aiApiKey = stringPreferencesKey("aiApiKey")
         val aiBaseUrl = stringPreferencesKey("aiBaseUrl")
@@ -94,6 +116,7 @@ class SettingsStore(private val context: Context) {
             deletedLookIds = parseIdSet(p[Keys.deletedLookIds]),
             addedLooks = parseAddedLooks(p[Keys.addedLooks]),
             pieceLinks = parsePieceLinks(p[Keys.pieceLinks]),
+            lookNicknames = parseLookNicknames(p[Keys.lookNicknames]),
             aiProvider = p[Keys.aiProvider] ?: "local",
             aiApiKey = p[Keys.aiApiKey] ?: "",
             aiBaseUrl = p[Keys.aiBaseUrl] ?: "",
@@ -149,6 +172,18 @@ class SettingsStore(private val context: Context) {
     suspend fun clearPieceLink(key: String) = context.settingsDataStore.edit {
         val cur = parsePieceLinks(it[Keys.pieceLinks]) - key
         it[Keys.pieceLinks] = encodePieceLinks(cur)
+    }
+
+    /** 保存人物昵称；传空串则清除自定义昵称，恢复人物默认名 */
+    suspend fun setLookNickname(lookId: String, nickname: String) = context.settingsDataStore.edit {
+        val cur = parseLookNicknames(it[Keys.lookNicknames])
+        val name = nickname.trim()
+        it[Keys.lookNicknames] = encodeLookNicknames(if (name.isEmpty()) cur - lookId else cur + (lookId to name))
+    }
+
+    suspend fun clearLookNickname(lookId: String) = context.settingsDataStore.edit {
+        val cur = parseLookNicknames(it[Keys.lookNicknames])
+        it[Keys.lookNicknames] = encodeLookNicknames(cur - lookId)
     }
 
     suspend fun setAiConfig(provider: String, apiKey: String, baseUrl: String, model: String) =

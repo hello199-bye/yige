@@ -82,7 +82,7 @@ fun FitScreen(
     onPendingConsumed: () -> Unit,
 ) {
     val vm: FitViewModel = viewModel(factory = FitViewModel.factory(container))
-    val outfits by vm.outfits.collectAsState()
+    val outfits by vm.visibleOutfits.collectAsState()
 
     LaunchedEffect(vm.toastMessage) {
         vm.toastMessage?.let {
@@ -106,9 +106,13 @@ fun FitScreen(
     }
     val pick = { picker.launch("image/*") }
 
-    // 进入页面默认选中第一套搭配，避免「开始换装」时无搭配可选
+    // 进入页面默认选中第一套搭配；筛选后原选中搭配不在列表里时改选列表第一套
     LaunchedEffect(outfits) {
-        if (outfits.isNotEmpty() && vm.selectedOutfitId == null && vm.fitItems.isEmpty()) {
+        if (outfits.isEmpty()) return@LaunchedEffect
+        val selected = vm.selectedOutfitId
+        if (selected == null) {
+            if (vm.fitItems.isEmpty()) vm.selectOutfit(outfits.first())
+        } else if (outfits.none { it.id == selected } && vm.phase !is FitPhase.Generating && vm.phase !is FitPhase.Done) {
             vm.selectOutfit(outfits.first())
         }
     }
@@ -166,7 +170,8 @@ private fun OutfitPickerCard(vm: FitViewModel, outfits: List<OutfitWithItems>) {
         CardHeader("选择搭配")
         if (outfits.isEmpty()) {
             Text(
-                "还没有保存的搭配，将直接按本次所选单品换装",
+                if (vm.seasonFilter != null) "当前季节没有保存的搭配，将直接按本次所选单品换装"
+                else "还没有保存的搭配，将直接按本次所选单品换装",
                 style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 16.sp, color = Ink3),
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
             )

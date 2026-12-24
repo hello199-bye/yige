@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,7 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +55,7 @@ import com.yige.tablet.ui.icons.YigeIcons
 import com.yige.tablet.ui.theme.AmountStyle
 import com.yige.tablet.ui.theme.DangerText
 import com.yige.tablet.ui.theme.DialogShape
+import com.yige.tablet.ui.theme.Dimens
 import com.yige.tablet.ui.theme.FillGray
 import com.yige.tablet.ui.theme.Ink
 import com.yige.tablet.ui.theme.Ink2
@@ -66,6 +72,9 @@ data class ReceiptRowState(
     val expanded: Boolean = false,
     val selectedSize: String? = null,
 )
+
+/** 人物昵称最大长度 */
+internal const val LOOK_NICKNAME_MAX_LENGTH = 12
 
 /**
  * 搭配详情（iOS inset grouped list）：
@@ -99,6 +108,7 @@ internal fun LookbookDetailPanel(
     val total = subtotal - discount
     var hint by remember(look.id) { mutableStateOf<String?>(null) }
     var confirmDelete by remember(look.id) { mutableStateOf(false) }
+    var renameOpen by remember(look.id) { mutableStateOf(false) }
 
     fun inBag(piece: LookPiece) = controller.cart.any { it.lookId == look.id && it.pieceId == piece.id }
 
@@ -225,6 +235,29 @@ internal fun LookbookDetailPanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(32.dp).clip(CircleShape).background(FillGray), contentAlignment = Alignment.Center) {
+                        Text(
+                            look.name.take(1),
+                            style = TextStyle(fontFamily = YigeSans, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.W600, color = Ink2),
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("昵称", style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.W500, color = Ink))
+                        Text(
+                            look.name,
+                            style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, color = Ink3),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    TextActionButton("修改", onClick = { renameOpen = true }, prominent = true)
+                }
+                Hairline()
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(32.dp).clip(CircleShape).background(FillGray), contentAlignment = Alignment.Center) {
                         YigeIcon(YigeIcons.Photo, size = 16.dp, tint = Ink2)
                     }
                     Spacer(Modifier.width(10.dp))
@@ -315,6 +348,86 @@ internal fun LookbookDetailPanel(
             },
             onCancel = { confirmDelete = false },
         )
+    }
+
+    if (renameOpen) {
+        RenameFigureDialog(
+            currentName = look.name,
+            onConfirm = { input ->
+                renameOpen = false
+                options.onRenameLook(look, input.trim())
+            },
+            onCancel = { renameOpen = false },
+        )
+    }
+}
+
+/** 修改人物昵称：留空保存恢复默认名称 */
+@Composable
+private fun RenameFigureDialog(currentName: String, onConfirm: (String) -> Unit, onCancel: () -> Unit) {
+    var input by remember { mutableStateOf(currentName.take(LOOK_NICKNAME_MAX_LENGTH)) }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
+    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.18f))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onCancel),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier
+                    .width(340.dp)
+                    .clip(DialogShape)
+                    .background(PageBg)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .padding(20.dp),
+            ) {
+                Text("修改昵称", style = TextStyle(fontFamily = YigeSans, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.W600, color = Ink))
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "留空保存则恢复默认名称",
+                    style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 16.sp, color = Ink3),
+                )
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White)
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (input.isEmpty()) {
+                        Text("输入昵称", style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink4))
+                    }
+                    BasicTextField(
+                        value = input,
+                        onValueChange = { input = it.take(LOOK_NICKNAME_MAX_LENGTH) },
+                        singleLine = true,
+                        textStyle = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink),
+                        cursorBrush = SolidColor(Ink),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "${input.length}/$LOOK_NICKNAME_MAX_LENGTH",
+                    style = NumberStyle.copy(fontSize = 11.sp, lineHeight = 14.sp, color = Ink3),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecondaryButton("取消", onCancel, Modifier.weight(1f))
+                    PrimaryButton("保存", { onConfirm(input) }, Modifier.weight(1f), height = Dimens.SecondaryButtonHeight)
+                }
+            }
+        }
     }
 }
 

@@ -25,6 +25,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -42,6 +43,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -64,6 +67,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -71,6 +75,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -82,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.yige.tablet.AppContainer
 import com.yige.tablet.BuildConfig
@@ -97,6 +103,8 @@ import com.yige.tablet.data.update.ApkInstaller
 import com.yige.tablet.data.update.GitHubUpdater
 import com.yige.tablet.data.update.UpdateUiState
 import com.yige.tablet.ui.closet.ClosetScreen
+import com.yige.tablet.ui.closet.ClosetViewModel
+import com.yige.tablet.ui.closet.closetExportText
 import com.yige.tablet.ui.components.GroupContainer
 import com.yige.tablet.ui.components.Hairline
 import com.yige.tablet.ui.components.IconButton
@@ -110,13 +118,17 @@ import com.yige.tablet.ui.components.TextActionButton
 import com.yige.tablet.ui.components.YigeChip
 import com.yige.tablet.ui.components.YigeIcon
 import com.yige.tablet.ui.diary.DiaryScreen
+import com.yige.tablet.ui.diary.DiaryViewModel
+import com.yige.tablet.ui.diary.diaryExportText
 import com.yige.tablet.ui.fit.FitScreen
+import com.yige.tablet.ui.fit.FitViewModel
 import com.yige.tablet.ui.icons.YigeIcons
 import com.yige.tablet.ui.lookbook.Chrome
 import com.yige.tablet.ui.lookbook.CutoutMode
 import com.yige.tablet.ui.lookbook.CutoutPreviewDialog
 import com.yige.tablet.ui.lookbook.CutoutProcessingDialog
 import com.yige.tablet.ui.lookbook.CutoutUiState
+import com.yige.tablet.ui.lookbook.LOOK_NICKNAME_MAX_LENGTH
 import com.yige.tablet.ui.lookbook.Look
 import com.yige.tablet.ui.lookbook.LookbookController
 import com.yige.tablet.ui.lookbook.LookbookLinkSheet
@@ -139,6 +151,7 @@ import com.yige.tablet.ui.theme.Ink2
 import com.yige.tablet.ui.theme.Ink3
 import com.yige.tablet.ui.theme.Ink4
 import com.yige.tablet.ui.theme.LineColor
+import com.yige.tablet.ui.theme.MenuShape
 import com.yige.tablet.ui.theme.Motion
 import com.yige.tablet.ui.theme.NumberStyle
 import com.yige.tablet.ui.theme.PageBg
@@ -185,6 +198,13 @@ fun YigeShell(container: AppContainer) {
     val scope = rememberCoroutineScope()
     val railBackdrop = rememberLayerBackdrop()
     val settings by container.settingsStore.settings.collectAsState(initial = com.yige.tablet.data.prefs.YigeSettings())
+    // 与各页面共用同一 ViewModel 实例（Activity 级），顶部筛选面板改的就是页面正在用的条件
+    val closetVm: ClosetViewModel = viewModel(factory = ClosetViewModel.factory(container))
+    val diaryVm: DiaryViewModel = viewModel(factory = DiaryViewModel.factory(container))
+    val fitVm: FitViewModel = viewModel(factory = FitViewModel.factory(container))
+    var filterSheetOpen by remember { mutableStateOf(false) }
+    var moreMenuOpen by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
 
     // 人体图更换 / 添加人物：相册选图 → 端侧抠图 → 预览确认 → 写入 files/looks 并持久化
     val appContext = LocalContext.current
@@ -299,7 +319,7 @@ fun YigeShell(container: AppContainer) {
     val outfits by container.outfitRepository.observeOutfits().collectAsState(initial = emptyList())
     val items by container.itemRepository.observeItems().collectAsState(initial = emptyList())
     val addedLookIds = remember(settings.addedLooks) { settings.addedLooks.map { it.id }.toSet() }
-    val lookbookLooks = remember(settings.customLookIds, settings.deletedLookIds, settings.addedLooks, settings.pieceLinks, items, lookImageRevision) {
+    val lookbookLooks = remember(settings.customLookIds, settings.deletedLookIds, settings.addedLooks, settings.pieceLinks, settings.lookNicknames, items, lookImageRevision) {
         val defaults = defaultLooks
             .filter { it.id !in settings.deletedLookIds }
             .map { look ->
@@ -326,7 +346,11 @@ fun YigeShell(container: AppContainer) {
             )
         }
         // 陈列单品按关联的衣橱单品实时解析：名称 / 价格 / 尺码档位随衣橱变化
-        resolveLooks((defaults + added).take(MAX_LOOKS), items, settings.pieceLinks)
+        resolveLooks((defaults + added).take(MAX_LOOKS), items, settings.pieceLinks).map { look ->
+            // 自定义昵称覆盖默认款名，陈列各处（环形标题 / 索引 / 详情 / 购物袋）统一生效
+            val nick = settings.lookNicknames[look.id]?.trim().orEmpty()
+            if (nick.isEmpty()) look else look.copy(name = nick)
+        }
     }
     // 新增人物保存后，环形陈列自动聚焦到新人物
     LaunchedEffect(lookbookLooks) {
@@ -427,15 +451,23 @@ fun YigeShell(container: AppContainer) {
         container.settingsStore.setLookbookActive(lookbookController.active)
     }
 
+    // 切换页面时收起更多菜单；离开陈列页时收起购物袋
+    LaunchedEffect(currentView) {
+        moreMenuOpen = false
+        filterSheetOpen = false
+        if (currentView != YigeView.LOOKBOOK) lookbookController.closeCart()
+    }
+
     BackHandler(
         enabled = sheetItem != null || linkTarget != null || lookbookController.detail != null ||
-            lookbookController.panel || lookbookController.cartOpen || settingsOpen || profileOpen,
+            lookbookController.panel || lookbookController.cartOpen || settingsOpen || profileOpen || filterSheetOpen,
     ) {
         when {
             sheetItem != null -> sheetItem = null
             linkTarget != null -> linkTarget = null
             profileOpen -> dismissProfile()
             settingsOpen -> settingsOpen = false
+            filterSheetOpen -> filterSheetOpen = false
             lookbookController.detail != null -> lookbookController.closeDetail()
             lookbookController.panel -> lookbookController.closePanel()
             lookbookController.cartOpen -> lookbookController.toggleCart()
@@ -451,15 +483,114 @@ fun YigeShell(container: AppContainer) {
                     outfitCount = outfits.size,
                     itemCount = items.size,
                     lookbookCount = lookbookController.cart.size,
+                    filterActive = when (currentView) {
+                        YigeView.DIARY -> diaryVm.hasActiveFilter
+                        YigeView.CLOSET -> closetVm.hasActiveSheetFilters
+                        YigeView.FIT -> fitVm.seasonFilter != null
+                        YigeView.LOOKBOOK -> false
+                    },
                     onSearch = {
                         currentView = YigeView.CLOSET
                         searchFocusRequest++
                     },
-                    onFilter = { toastHost.show("筛选：按季节 / 颜色 / 品类") },
-                    onMore = { toastHost.show("更多功能即将上线") },
+                    onFilter = {
+                        moreMenuOpen = false
+                        filterSheetOpen = true
+                    },
                     onBag = { lookbookController.toggleCart() },
+                    moreExpanded = moreMenuOpen,
+                    onMoreExpandedChange = { moreMenuOpen = it },
                     modifier = Modifier.padding(start = Dimens.RailWidth),
-                )
+                ) {
+                    when (currentView) {
+                        YigeView.DIARY -> {
+                            MoreMenuItem(
+                                text = "复制全部穿搭记录",
+                                subtitle = if (outfits.isEmpty()) "暂无记录" else "共 ${outfits.size} 套，可直接粘贴分享",
+                                enabled = outfits.isNotEmpty(),
+                            ) {
+                                clipboard.setText(AnnotatedString(diaryExportText(outfits)))
+                                moreMenuOpen = false
+                                toastHost.show("已复制 ${outfits.size} 套穿搭记录")
+                            }
+                            if (diaryVm.hasActiveFilter) {
+                                MoreMenuItem(text = "重置筛选") {
+                                    diaryVm.resetFilter()
+                                    moreMenuOpen = false
+                                    toastHost.show("已重置筛选")
+                                }
+                            }
+                        }
+                        YigeView.CLOSET -> {
+                            MoreMenuItem(
+                                text = "复制衣橱清单",
+                                subtitle = if (items.isEmpty()) "衣橱为空" else "共 ${items.size} 件，含名称与价格",
+                                enabled = items.isNotEmpty(),
+                            ) {
+                                clipboard.setText(AnnotatedString(closetExportText(items, settings.currency)))
+                                moreMenuOpen = false
+                                toastHost.show("已复制衣橱清单")
+                            }
+                            if (closetVm.selected.isNotEmpty()) {
+                                MoreMenuItem(text = "清除已选（${closetVm.selected.size} 件）") {
+                                    closetVm.clearSelection()
+                                    moreMenuOpen = false
+                                    toastHost.show("已清除已选")
+                                }
+                            }
+                            if (closetVm.hasAnyFilter) {
+                                MoreMenuItem(text = "重置筛选") {
+                                    closetVm.resetAllFilters()
+                                    moreMenuOpen = false
+                                    toastHost.show("已重置筛选")
+                                }
+                            }
+                        }
+                        YigeView.FIT -> {
+                            MoreMenuItem(
+                                text = "清空本次要穿的单品",
+                                subtitle = if (fitVm.fitItems.isEmpty()) "当前没有已选单品" else "已选 ${fitVm.fitItems.size} 件",
+                                enabled = fitVm.fitItems.isNotEmpty(),
+                            ) {
+                                fitVm.clearFitItems()
+                                moreMenuOpen = false
+                                toastHost.show("已清空本次要穿的单品")
+                            }
+                            if (fitVm.seasonFilter != null) {
+                                MoreMenuItem(text = "重置季节筛选") {
+                                    fitVm.selectSeasonFilter(null)
+                                    moreMenuOpen = false
+                                    toastHost.show("已重置筛选")
+                                }
+                            }
+                        }
+                        YigeView.LOOKBOOK -> {
+                            MoreMenuItem(
+                                text = "自动播放",
+                                subtitle = if (settings.autoplay) "已开启 · 每 6 秒切换一套" else "已关闭",
+                            ) {
+                                moreMenuOpen = false
+                                scope.launch { container.settingsStore.setAutoplay(!settings.autoplay) }
+                            }
+                            MoreMenuItem(
+                                text = "减弱动效",
+                                subtitle = if (settings.reduceMotion) "已开启" else "已关闭",
+                            ) {
+                                moreMenuOpen = false
+                                scope.launch { container.settingsStore.setReduceMotion(!settings.reduceMotion) }
+                            }
+                            MoreMenuItem(
+                                text = "清空购物袋",
+                                subtitle = if (lookbookController.cart.isEmpty()) "购物袋是空的" else "共 ${lookbookController.cart.size} 件",
+                                enabled = lookbookController.cart.isNotEmpty(),
+                                danger = true,
+                            ) {
+                                moreMenuOpen = false
+                                lookbookController.clearCart()
+                            }
+                        }
+                    }
+                }
 
                 AnimatedContent(
                     targetState = currentView,
@@ -573,6 +704,17 @@ fun YigeShell(container: AppContainer) {
                                     )
                                 },
                                 onLinkPiece = { look, piece -> linkTarget = look.id to piece.id },
+                                onRenameLook = { look, newName ->
+                                    scope.launch {
+                                        if (newName.isBlank()) {
+                                            container.settingsStore.clearLookNickname(look.id)
+                                            toastHost.show("已恢复默认昵称")
+                                        } else {
+                                            container.settingsStore.setLookNickname(look.id, newName.trim().take(LOOK_NICKNAME_MAX_LENGTH))
+                                            toastHost.show("已修改昵称")
+                                        }
+                                    }
+                                },
                             ),
                             state = lookbookController,
                         )
@@ -671,6 +813,15 @@ fun YigeShell(container: AppContainer) {
         )
     }
 
+    if (filterSheetOpen) {
+        when (currentView) {
+            YigeView.CLOSET -> ClosetFilterSheet(vm = closetVm, onDismiss = { filterSheetOpen = false })
+            YigeView.DIARY -> DiaryFilterSheet(vm = diaryVm, onDismiss = { filterSheetOpen = false })
+            YigeView.FIT -> FitFilterSheet(vm = fitVm, onDismiss = { filterSheetOpen = false })
+            YigeView.LOOKBOOK -> Unit
+        }
+    }
+
     when (val cs = cutoutState) {
         is CutoutUiState.Idle -> Unit
         is CutoutUiState.Processing -> CutoutProcessingDialog(cs.lookName, cs.completing, cs.external)
@@ -748,11 +899,14 @@ private fun YigeTopBar(
     outfitCount: Int,
     itemCount: Int,
     lookbookCount: Int,
+    filterActive: Boolean,
     onSearch: () -> Unit,
     onFilter: () -> Unit,
-    onMore: () -> Unit,
     onBag: () -> Unit,
+    moreExpanded: Boolean,
+    onMoreExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    moreContent: @Composable ColumnScope.() -> Unit,
 ) {
     val title = when (view) {
         YigeView.DIARY -> "穿搭日记"
@@ -795,9 +949,72 @@ private fun YigeTopBar(
             Spacer(Modifier.width(8.dp))
         }
         IconButton(YigeIcons.Search, onClick = onSearch, contentDescription = "搜索")
-        IconButton(YigeIcons.Filter, onClick = onFilter, contentDescription = "筛选")
-        IconButton(YigeIcons.More, onClick = onMore, contentDescription = "更多")
+        if (view != YigeView.LOOKBOOK) {
+            Box {
+                IconButton(YigeIcons.Filter, onClick = onFilter, contentDescription = "筛选")
+                if (filterActive) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 6.dp, end = 6.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Ink),
+                    )
+                }
+            }
+        }
+        Box {
+            IconButton(YigeIcons.More, onClick = { onMoreExpandedChange(true) }, contentDescription = "更多")
+            DropdownMenu(
+                expanded = moreExpanded,
+                onDismissRequest = { onMoreExpandedChange(false) },
+                shape = MenuShape,
+                containerColor = Color.White,
+            ) {
+                moreContent()
+            }
+        }
     }
+}
+
+/** 顶部「更多」菜单项：主标题 + 可选副标题，支持禁用与危险色 */
+@Composable
+private fun MoreMenuItem(
+    text: String,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        enabled = enabled,
+        text = {
+            Column {
+                Text(
+                    text,
+                    style = TextStyle(
+                        fontFamily = YigeSans,
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.W500,
+                        color = when {
+                            !enabled -> Ink4
+                            danger -> DangerText
+                            else -> Ink
+                        },
+                    ),
+                )
+                if (subtitle != null) {
+                    Text(
+                        subtitle,
+                        style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, lineHeight = 15.sp, color = if (enabled) Ink3 else Ink4),
+                    )
+                }
+            }
+        },
+        onClick = onClick,
+    )
 }
 
 private data class AiProviderPreset(val id: String, val label: String, val baseUrl: String, val model: String)

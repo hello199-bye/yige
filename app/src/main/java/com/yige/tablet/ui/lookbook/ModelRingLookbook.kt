@@ -5,6 +5,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -536,8 +538,18 @@ fun ModelRingLookbook(
                     onClosed = { state.closePanel() },
                 )
 
-                // 购物袋清单
+                // 购物袋清单：点击购物袋以外的任意区域关闭
                 if (state.cartOpen) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.08f))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { state.toggleCart() },
+                            ),
+                    )
                     CartPopover(
                         options = options,
                         controller = state,

@@ -3,6 +3,7 @@ package com.yige.tablet.ui.lookbook
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,9 +22,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -33,6 +36,7 @@ import com.yige.tablet.ui.components.FloatingCapsule
 import com.yige.tablet.ui.components.GarmentImage
 import com.yige.tablet.ui.components.GroupContainer
 import com.yige.tablet.ui.components.Hairline
+import com.yige.tablet.ui.components.IconButton
 import com.yige.tablet.ui.components.PageDots
 import com.yige.tablet.ui.components.SegmentedCapsule
 import com.yige.tablet.ui.components.TextActionButton
@@ -173,13 +177,28 @@ internal fun CartPopover(
     Column(
         modifier = modifier
             .width(300.dp)
+            .shadow(
+                elevation = 12.dp,
+                shape = CardShape,
+                clip = false,
+                ambientColor = Ink.copy(alpha = 0.12f),
+                spotColor = Ink.copy(alpha = 0.18f),
+            )
             .clip(CardShape)
             .background(PageBg)
+            // 拦截弹层内部空白处的点击，避免穿透到外部遮罩把购物袋关掉
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(12.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("购物袋", style = TextStyle(fontFamily = YigeSans, fontSize = 15.sp, fontWeight = FontWeight.W600, color = Ink), modifier = Modifier.weight(1f))
-            TextActionButton("关闭", onClick = onClose)
+            IconButton(
+                icon = YigeIcons.Close,
+                onClick = onClose,
+                contentDescription = "关闭购物袋",
+                size = 28.dp,
+                tint = Ink2,
+            )
         }
         Spacer(Modifier.height(8.dp))
         GroupContainer(Modifier.fillMaxWidth()) {
