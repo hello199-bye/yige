@@ -43,8 +43,6 @@ data class YigeSettings(
     val aiApiKey: String = "",
     val aiBaseUrl: String = "",
     val aiModel: String = "",
-    /** GitHub 更新源仓库 owner/repo，默认取 BuildConfig.UPDATE_REPO */
-    val updateRepo: String = com.yige.tablet.BuildConfig.UPDATE_REPO,
     /** 个人昵称（留空时头像显示默认「LX」） */
     val nickname: String = "",
     /** 自定义头像文件名（files/profile/ 下）；空串 = 使用文字头像 */
@@ -67,7 +65,6 @@ class SettingsStore(private val context: Context) {
         val aiApiKey = stringPreferencesKey("aiApiKey")
         val aiBaseUrl = stringPreferencesKey("aiBaseUrl")
         val aiModel = stringPreferencesKey("aiModel")
-        val updateRepo = stringPreferencesKey("updateRepo")
         val nickname = stringPreferencesKey("nickname")
         val avatarName = stringPreferencesKey("avatarName")
     }
@@ -87,7 +84,6 @@ class SettingsStore(private val context: Context) {
             aiApiKey = p[Keys.aiApiKey] ?: "",
             aiBaseUrl = p[Keys.aiBaseUrl] ?: "",
             aiModel = p[Keys.aiModel] ?: "",
-            updateRepo = p[Keys.updateRepo]?.takeIf { it.isNotBlank() } ?: com.yige.tablet.BuildConfig.UPDATE_REPO,
             nickname = p[Keys.nickname] ?: "",
             avatarName = p[Keys.avatarName] ?: "",
         )
@@ -138,10 +134,6 @@ class SettingsStore(private val context: Context) {
             it[Keys.aiBaseUrl] = baseUrl
             it[Keys.aiModel] = model
         }
-
-    suspend fun setUpdateRepo(value: String) = context.settingsDataStore.edit {
-        if (value.isBlank()) it.remove(Keys.updateRepo) else it[Keys.updateRepo] = value
-    }
 
     suspend fun setProfile(nickname: String, avatarName: String) = context.settingsDataStore.edit {
         it[Keys.nickname] = nickname

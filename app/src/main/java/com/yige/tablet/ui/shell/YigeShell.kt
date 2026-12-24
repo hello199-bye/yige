@@ -346,14 +346,13 @@ fun YigeShell(container: AppContainer) {
             toastHost.show("请允许「衣格」安装未知应用，返回后自动继续")
         }
     }
-    val checkUpdate: (String) -> Unit = { repoInput ->
-        val repo = GitHubUpdater.normalizeRepo(repoInput)
+    val checkUpdate: () -> Unit = {
+        val repo = GitHubUpdater.normalizeRepo(BuildConfig.UPDATE_REPO)
         if (repo == null) {
-            updateState = UpdateUiState.Failed("更新仓库格式应为「所有者/仓库名」，例如 hello199-bye/yige")
+            updateState = UpdateUiState.Failed("更新源配置无效，请检查应用版本")
         } else {
             updateState = UpdateUiState.Checking
             scope.launch {
-                container.settingsStore.setUpdateRepo(if (repo == BuildConfig.UPDATE_REPO) "" else repo)
                 when (val r = withContext(Dispatchers.IO) { GitHubUpdater.checkForUpdate(repo, BuildConfig.VERSION_NAME) }) {
                     is GitHubUpdater.CheckResult.UpToDate -> updateState = UpdateUiState.UpToDate(r.current, r.latestTag)
                     is GitHubUpdater.CheckResult.Newer -> updateState = UpdateUiState.Available(r.release, r.current)
@@ -782,7 +781,7 @@ private fun SettingsSheet(
     onDismiss: () -> Unit,
     toastHost: ToastHost,
     updateState: UpdateUiState,
-    onCheckUpdate: (String) -> Unit,
+    onCheckUpdate: () -> Unit,
     onDownloadUpdate: (GitHubUpdater.Release) -> Unit,
     onInstallUpdate: (File) -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -791,7 +790,6 @@ private fun SettingsSheet(
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    var repoInput by remember(settings.updateRepo) { mutableStateOf(settings.updateRepo) }
     var aiProvider by remember(settings.aiProvider) { mutableStateOf(settings.aiProvider) }
     var aiApiKey by remember(settings.aiApiKey) { mutableStateOf(settings.aiApiKey) }
     var aiBaseUrl by remember(settings.aiBaseUrl) { mutableStateOf(settings.aiBaseUrl) }
@@ -889,13 +887,6 @@ private fun SettingsSheet(
             ListRow("当前版本", subtitle = "通过 GitHub Releases 更新", value = "v${BuildConfig.VERSION_NAME}")
             Hairline()
             Column(Modifier.padding(12.dp)) {
-                SettingsField(
-                    label = "更新仓库（GitHub 所有者/仓库名）",
-                    value = repoInput,
-                    onValueChange = { repoInput = it.trim() },
-                    placeholder = "hello199-bye/yige",
-                )
-                Spacer(Modifier.height(10.dp))
                 when (val st = updateState) {
                     is UpdateUiState.Idle -> {
                         Text(
@@ -903,7 +894,7 @@ private fun SettingsSheet(
                             style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 17.sp, color = Ink3),
                         )
                         Spacer(Modifier.height(10.dp))
-                        PrimaryButton("检查更新", onClick = { onCheckUpdate(repoInput) }, modifier = Modifier.fillMaxWidth())
+                        PrimaryButton("检查更新", onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth())
                     }
                     is UpdateUiState.Checking -> {
                         Text("正在检查 GitHub 最新版本…", style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 17.sp, color = Ink3))
@@ -916,7 +907,7 @@ private fun SettingsSheet(
                             style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 17.sp, color = Ink3),
                         )
                         Spacer(Modifier.height(10.dp))
-                        PrimaryButton("重新检查", onClick = { onCheckUpdate(repoInput) }, modifier = Modifier.fillMaxWidth())
+                        PrimaryButton("重新检查", onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth())
                     }
                     is UpdateUiState.Available -> {
                         val r = st.release
@@ -977,7 +968,7 @@ private fun SettingsSheet(
                         if (r != null && r.apkUrl != null) {
                             PrimaryButton("重试下载 v${r.version}", onClick = { onDownloadUpdate(r) }, modifier = Modifier.fillMaxWidth())
                         } else {
-                            PrimaryButton("重新检查", onClick = { onCheckUpdate(repoInput) }, modifier = Modifier.fillMaxWidth())
+                            PrimaryButton("重新检查", onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }
