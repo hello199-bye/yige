@@ -61,6 +61,7 @@ import com.yige.tablet.ui.components.PrimaryButton
 import com.yige.tablet.ui.components.SectionHeader
 import com.yige.tablet.ui.components.SecondaryButton
 import com.yige.tablet.ui.components.YigeCard
+import com.yige.tablet.ui.components.YigeConfirmDialog
 import com.yige.tablet.ui.components.YigeIcon
 import com.yige.tablet.ui.icons.YigeIcons
 import com.yige.tablet.ui.theme.Card
@@ -140,6 +141,7 @@ fun DiaryScreen(
 
     var selectedId by remember { mutableStateOf<String?>(null) }
     var sheetOpen by remember { mutableStateOf(false) }
+    var pendingDeleteOutfit by remember { mutableStateOf<OutfitWithItems?>(null) }
     val selected = outfits.firstOrNull { it.id == selectedId } ?: outfits.firstOrNull()
     val selectedFrames = remember(selected?.id, figures) {
         Figure360.parseFrames(selected?.let { figures[it.id]?.framesJson })
@@ -168,6 +170,7 @@ fun DiaryScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
                 emptyTitle = if (vm.hasActiveFilter) "没有符合筛选条件的穿搭" else "还没有穿搭记录",
+                emptyHint = if (vm.hasActiveFilter) null else "在「试穿」页换装完成后点「存入日记」，记录就会出现在这里",
                 emptyAction = if (vm.hasActiveFilter) {
                     { SecondaryButton("清除筛选", onClick = { vm.resetFilter() }) }
                 } else null,
@@ -189,11 +192,7 @@ fun DiaryScreen(
                         previewHeight = 260.dp,
                         onGenerate = { vm.generate360(selected) },
                         onShare = { shareOutfit(selected) },
-                        onDelete = {
-                            vm.deleteOutfit(selected.id)
-                            sheetOpen = false
-                            toastHost.show("已删除这一套记录")
-                        },
+                        onDelete = { pendingDeleteOutfit = selected },
                         onItemClick = onItemClick,
                     )
                 }
@@ -207,6 +206,7 @@ fun DiaryScreen(
                     onSelect = { selectedId = it },
                     modifier = Modifier.width(Dimens.DiaryListWidth).fillMaxHeight(),
                     emptyTitle = if (vm.hasActiveFilter) "没有符合筛选条件的穿搭" else "还没有穿搭记录",
+                    emptyHint = if (vm.hasActiveFilter) null else "在「试穿」页换装完成后点「存入日记」，记录就会出现在这里",
                     emptyAction = if (vm.hasActiveFilter) {
                         { SecondaryButton("清除筛选", onClick = { vm.resetFilter() }) }
                     } else null,
@@ -225,10 +225,7 @@ fun DiaryScreen(
                                     previewHeight = 300.dp,
                                     onGenerate = { vm.generate360(selected) },
                                     onShare = { shareOutfit(selected) },
-                                    onDelete = {
-                                        vm.deleteOutfit(selected.id)
-                                        toastHost.show("已删除这一套记录")
-                                    },
+                                    onDelete = { pendingDeleteOutfit = selected },
                                     onItemClick = onItemClick,
                                 )
                             }
@@ -245,6 +242,20 @@ fun DiaryScreen(
             }
         }
     }
+
+    pendingDeleteOutfit?.let { target ->
+        YigeConfirmDialog(
+            title = "删除穿搭记录",
+            message = "将删除「${target.outfit.label}」这套穿搭记录及其 360° 形象，删除后不可恢复。",
+            onConfirm = {
+                pendingDeleteOutfit = null
+                sheetOpen = false
+                vm.deleteOutfit(target.id)
+                toastHost.show("已删除这一套记录")
+            },
+            onCancel = { pendingDeleteOutfit = null },
+        )
+    }
 }
 
 /** 按日期分组的列表（顶部固定一张统计卡） */
@@ -256,6 +267,7 @@ private fun DiaryList(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
     emptyTitle: String = "还没有穿搭记录",
+    emptyHint: String? = null,
     emptyAction: (@Composable () -> Unit)? = null,
 ) {
     if (outfits.isEmpty()) {
@@ -269,6 +281,14 @@ private fun DiaryList(
                 style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink3),
                 textAlign = TextAlign.Center,
             )
+            if (emptyHint != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    emptyHint,
+                    style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 18.sp, color = Ink3),
+                    textAlign = TextAlign.Center,
+                )
+            }
             if (emptyAction != null) {
                 Spacer(Modifier.height(12.dp))
                 emptyAction()
@@ -324,7 +344,7 @@ private fun OutfitRow(
             Modifier
                 .size(width = 52.dp, height = 68.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Card),
+                .background(FillGray2),
             contentAlignment = Alignment.BottomCenter,
         ) {
             AsyncImage(
@@ -357,7 +377,8 @@ private fun OutfitRow(
                         Modifier
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(Formats.parseHex(hex)),
+                            .background(Formats.parseHex(hex))
+                            .border(0.5.dp, Ink.copy(alpha = 0.16f), CircleShape),
                     )
                 }
             }
@@ -402,6 +423,7 @@ private fun DiaryDetail(
                             .height(32.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(Formats.parseHex(hex))
+                            .border(0.5.dp, Ink.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
                             .then(if (selected) Modifier.border(1.5.dp, Ink, RoundedCornerShape(8.dp)) else Modifier)
                             .clickable { paletteIndex = if (selected) -1 else index },
                     )

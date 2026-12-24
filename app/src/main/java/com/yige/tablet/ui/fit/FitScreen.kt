@@ -75,6 +75,7 @@ import com.yige.tablet.ui.components.PrimaryButton
 import com.yige.tablet.ui.components.SecondaryButton
 import com.yige.tablet.ui.components.TextActionButton
 import com.yige.tablet.ui.components.YigeCard
+import com.yige.tablet.ui.components.YigeConfirmDialog
 import com.yige.tablet.ui.components.YigeIcon
 import com.yige.tablet.ui.icons.YigeIcons
 import com.yige.tablet.ui.theme.Card
@@ -110,12 +111,14 @@ fun FitScreen(
     toastHost: ToastHost,
     pendingItemIds: List<String>,
     onPendingConsumed: () -> Unit,
+    onGoToCloset: () -> Unit = {},
 ) {
     val vm: FitViewModel = viewModel(factory = FitViewModel.factory(container))
     val outfits by vm.visibleOutfits.collectAsState()
     val history by vm.history.collectAsState()
     var showCurrentCompare by remember { mutableStateOf(false) }
     var compareRecord by remember { mutableStateOf<FitRecord?>(null) }
+    var pendingDeleteRecord by remember { mutableStateOf<FitRecord?>(null) }
 
     LaunchedEffect(vm.toastMessage) {
         vm.toastMessage?.let {
@@ -162,7 +165,7 @@ fun FitScreen(
                 OutfitPickerCard(vm, outfits)
                 Spacer(Modifier.height(Dimens.CardSpacing))
                 // 外层已是 verticalScroll：卡片内部列表需有界高度，max 不能是 Infinity
-                ItemsToWearCard(vm, Modifier.heightIn(min = 120.dp, max = 220.dp))
+                ItemsToWearCard(vm, onGoToCloset, Modifier.heightIn(min = 120.dp, max = 220.dp))
                 Spacer(Modifier.height(Dimens.CardSpacing))
                 PhotoCard(vm, pick, Modifier.fillMaxWidth().height(300.dp))
                 Spacer(Modifier.height(Dimens.CardSpacing))
@@ -177,7 +180,7 @@ fun FitScreen(
                     Column(Modifier.width(Dimens.FitLeftWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Dimens.CardSpacing)) {
                         OutfitPickerCard(vm, outfits)
                         // 卡片贴合内容高度（最多约 4 行单品），不再拉伸留出大片空白
-                        ItemsToWearCard(vm, Modifier.fillMaxWidth().heightIn(max = 280.dp))
+                        ItemsToWearCard(vm, onGoToCloset, Modifier.fillMaxWidth().heightIn(max = 280.dp))
                         HistoryCard(history, openHistoryRecord, Modifier.fillMaxWidth(), listMaxHeight = 116.dp)
                         Spacer(Modifier.weight(1f))
                         if (vm.phase is FitPhase.Done) {
@@ -220,11 +223,21 @@ fun FitScreen(
                 .joinToString(" · "),
             diarySaved = live.savedToDiary,
             onSaveDiary = { vm.saveRecordToDiary(live) },
-            onDelete = {
-                vm.deleteRecord(live)
-                compareRecord = null
-            },
+            onDelete = { pendingDeleteRecord = live },
             onDismiss = { compareRecord = null },
+        )
+    }
+
+    pendingDeleteRecord?.let { record ->
+        YigeConfirmDialog(
+            title = "删除试穿记录",
+            message = "删除后这条试穿结果将无法找回" + if (record.savedToDiary) "；日记里已存入的穿搭不受影响。" else "。",
+            onConfirm = {
+                pendingDeleteRecord = null
+                compareRecord = null
+                vm.deleteRecord(record)
+            },
+            onCancel = { pendingDeleteRecord = null },
         )
     }
 }
@@ -299,9 +312,11 @@ private fun OutfitPickerCard(vm: FitViewModel, outfits: List<OutfitWithItems>) {
 /** 本次要穿的 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ItemsToWearCard(vm: FitViewModel, modifier: Modifier = Modifier) {
+private fun ItemsToWearCard(vm: FitViewModel, onGoToCloset: () -> Unit, modifier: Modifier = Modifier) {
     YigeCard(modifier.fillMaxWidth(), padding = 0.dp) {
-        CardHeader("本次要穿的")
+        CardHeader("本次要穿的") {
+            TextActionButton("去衣橱挑选", onClick = onGoToCloset)
+        }
         Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp).fillMaxWidth().then(Modifier.verticalScroll(rememberScrollState()))) {
             if (vm.fitItems.isEmpty()) {
                 Text(

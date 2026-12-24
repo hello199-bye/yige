@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -41,10 +42,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.yige.tablet.ui.icons.YigeIcons
 import com.yige.tablet.ui.theme.ButtonShape
 import com.yige.tablet.ui.theme.Card
 import com.yige.tablet.ui.theme.CardShape
+import com.yige.tablet.ui.theme.DialogShape
 import com.yige.tablet.ui.theme.Dimens
 import com.yige.tablet.ui.theme.FillGray
 import com.yige.tablet.ui.theme.FillGray2
@@ -54,6 +58,7 @@ import com.yige.tablet.ui.theme.Ink3
 import com.yige.tablet.ui.theme.Ink4
 import com.yige.tablet.ui.theme.LineColor
 import com.yige.tablet.ui.theme.OnInk
+import com.yige.tablet.ui.theme.PageBg
 import com.yige.tablet.ui.theme.SectionHeaderStyle
 import com.yige.tablet.ui.theme.YigeSans
 
@@ -515,4 +520,57 @@ fun CaptionTag(text: String, modifier: Modifier = Modifier, color: Color = Ink3)
             .background(FillGray2)
             .padding(horizontal = 8.dp, vertical = 3.dp),
     )
+}
+
+// ---------------------------------------------------------------------------
+// 二次确认弹窗
+// ---------------------------------------------------------------------------
+
+/** 危险操作统一二次确认：居中卡片 340 宽，取消 + 确认两个按钮 */
+@Composable
+fun YigeConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String = "删除",
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+    danger: Boolean = true,
+) {
+    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.18f))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onCancel),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier
+                    .width(340.dp)
+                    .clip(DialogShape)
+                    .background(PageBg)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .padding(20.dp),
+            ) {
+                Text(
+                    title,
+                    style = TextStyle(fontFamily = YigeSans, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.W600, color = Ink),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    message,
+                    style = TextStyle(fontFamily = YigeSans, fontSize = 13.sp, lineHeight = 19.sp, color = Ink2),
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecondaryButton("取消", onCancel, Modifier.weight(1f))
+                    if (danger) {
+                        SecondaryButton(confirmLabel, onConfirm, Modifier.weight(1f), danger = true)
+                    } else {
+                        PrimaryButton(confirmLabel, onConfirm, Modifier.weight(1f), height = Dimens.SecondaryButtonHeight)
+                    }
+                }
+            }
+        }
+    }
 }

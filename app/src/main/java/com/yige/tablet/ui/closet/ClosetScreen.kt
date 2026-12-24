@@ -78,6 +78,7 @@ import com.yige.tablet.ui.components.PageContainer
 import com.yige.tablet.ui.components.SecondaryButton
 import com.yige.tablet.ui.components.TextActionButton
 import com.yige.tablet.ui.components.YigeChip
+import com.yige.tablet.ui.components.YigeConfirmDialog
 import com.yige.tablet.ui.components.YigeIcon
 import com.yige.tablet.ui.components.YigeSearchField
 import com.yige.tablet.ui.icons.YigeIcons
@@ -161,6 +162,7 @@ fun ClosetScreen(
     var batchCategoryOpen by remember { mutableStateOf(false) }
     var batchPriceOpen by remember { mutableStateOf(false) }
     var batchDeleteOpen by remember { mutableStateOf(false) }
+    var pendingDeleteItem by remember { mutableStateOf<ItemEntity?>(null) }
 
     LaunchedEffect(searchFocusRequest) {
         if (searchFocusRequest > 0) runCatching { focusRequester.requestFocus() }
@@ -319,10 +321,7 @@ fun ClosetScreen(
                                 editingItem = item
                                 dialogOpen = true
                             },
-                            onDelete = {
-                                vm.deleteItem(item.id)
-                                toastHost.show("已删除「${item.nameZh}」")
-                            },
+                            onDelete = { pendingDeleteItem = item },
                             currency = currency,
                         )
                     }
@@ -409,6 +408,19 @@ fun ClosetScreen(
                 vm.batchDelete()
             },
             onCancel = { batchDeleteOpen = false },
+        )
+    }
+
+    pendingDeleteItem?.let { target ->
+        YigeConfirmDialog(
+            title = "删除单品",
+            message = "删除「${target.nameZh}」后不可恢复，已保存的穿搭里这件单品也会一并移除。",
+            onConfirm = {
+                pendingDeleteItem = null
+                vm.deleteItem(target.id)
+                toastHost.show("已删除「${target.nameZh}」")
+            },
+            onCancel = { pendingDeleteItem = null },
         )
     }
 

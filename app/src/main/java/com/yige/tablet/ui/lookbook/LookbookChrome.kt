@@ -81,7 +81,7 @@ internal val defaultGarmentKeys = listOf(
 )
 
 /**
- * 底部控制条：3 枚单品小胶囊 + （‹ 款名 + 页码圆点 ›）。
+ * 底部控制条：该套造型的全部单品小胶囊（超宽可横向滑动） + （‹ 款名 + 页码圆点 ›）。
  * 切换控件为 32dp 半透明胶囊，不遮挡人物。
  */
 @Composable
@@ -99,7 +99,7 @@ internal fun LookbookBottomBar(
             Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            look.pieces.take(3).forEachIndexed { index, piece ->
+            look.pieces.forEachIndexed { index, piece ->
                 val garmentKey = defaultGarmentKeys[(controller.active * 3 + index) % defaultGarmentKeys.size]
                 Row(
                     modifier = Modifier

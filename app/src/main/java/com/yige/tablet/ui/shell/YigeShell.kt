@@ -121,6 +121,7 @@ import com.yige.tablet.ui.components.PrimaryButton
 import com.yige.tablet.ui.components.SecondaryButton
 import com.yige.tablet.ui.components.TextActionButton
 import com.yige.tablet.ui.components.YigeChip
+import com.yige.tablet.ui.components.YigeConfirmDialog
 import com.yige.tablet.ui.components.YigeIcon
 import com.yige.tablet.ui.diary.DiaryScreen
 import com.yige.tablet.ui.diary.DiaryViewModel
@@ -138,6 +139,7 @@ import com.yige.tablet.ui.lookbook.Look
 import com.yige.tablet.ui.lookbook.LookbookController
 import com.yige.tablet.ui.lookbook.LookbookLinkSheet
 import com.yige.tablet.ui.lookbook.LookbookOptions
+import com.yige.tablet.ui.lookbook.LookView
 import com.yige.tablet.ui.lookbook.MAX_LOOKS
 import com.yige.tablet.ui.lookbook.ModelRingLookbook
 import com.yige.tablet.ui.lookbook.defaultLooks
@@ -326,6 +328,9 @@ fun YigeShell(container: AppContainer) {
 
     val outfits by container.outfitRepository.observeOutfits().collectAsState(initial = emptyList())
     val items by container.itemRepository.observeItems().collectAsState(initial = emptyList())
+    // 顶栏副标题用：各页当前筛选结果数量
+    val closetFiltered by closetVm.items.collectAsState()
+    val diaryVisible by diaryVm.visibleOutfits.collectAsState()
     val addedLookIds = remember(settings.addedLooks) { settings.addedLooks.map { it.id }.toSet() }
     val lookbookLooks = remember(settings.customLookIds, settings.deletedLookIds, settings.addedLooks, settings.pieceLinks, settings.lookNicknames, settings.lookOrder, items, lookImageRevision) {
         val defaults = defaultLooks
@@ -506,7 +511,12 @@ fun YigeShell(container: AppContainer) {
                     view = currentView,
                     outfitCount = outfits.size,
                     itemCount = items.size,
+                    closetFilteredCount = closetFiltered.size,
+                    closetFiltering = closetVm.hasAnyFilter,
+                    diaryFilteredCount = diaryVisible.size,
+                    diaryFiltering = diaryVm.hasActiveFilter,
                     lookbookCount = lookbookController.cart.size,
+                    lookbookGridView = lookbookController.view == LookView.GRID,
                     filterActive = when (currentView) {
                         YigeView.DIARY -> diaryVm.hasActiveFilter
                         YigeView.CLOSET -> closetVm.hasActiveSheetFilters
@@ -665,6 +675,7 @@ fun YigeShell(container: AppContainer) {
                                 toastHost = toastHost,
                                 pendingItemIds = pendingFitItemIds,
                                 onPendingConsumed = { pendingFitItemIds = emptyList() },
+                                onGoToCloset = { currentView = YigeView.CLOSET },
                             )
                         }
                         YigeView.LOOKBOOK -> ModelRingLookbook(
@@ -797,7 +808,7 @@ fun YigeShell(container: AppContainer) {
         val liveItem = items.firstOrNull { it.id == item.id } ?: item
         ItemDetailSheet(
             item = liveItem,
-            lastWornDate = outfits.firstOrNull()?.outfit?.date?.let(Formats::ymd) ?: "—",
+            lastWornDate = outfits.firstOrNull { o -> o.items.any { it.id == liveItem.id } }?.outfit?.date?.let(Formats::ymd) ?: "—",
             onDismiss = { sheetItem = null },
             currency = settings.currency,
         )
@@ -946,7 +957,12 @@ private fun YigeTopBar(
     view: YigeView,
     outfitCount: Int,
     itemCount: Int,
+    closetFilteredCount: Int,
+    closetFiltering: Boolean,
+    diaryFilteredCount: Int,
+    diaryFiltering: Boolean,
     lookbookCount: Int,
+    lookbookGridView: Boolean,
     filterActive: Boolean,
     onSearch: () -> Unit,
     onFilter: () -> Unit,
@@ -963,10 +979,10 @@ private fun YigeTopBar(
         YigeView.LOOKBOOK -> "环形陈列"
     }
     val subtitle = when (view) {
-        YigeView.DIARY -> "共 $outfitCount 套"
-        YigeView.CLOSET -> "$itemCount 件单品"
+        YigeView.DIARY -> if (diaryFiltering) "筛选出 $diaryFilteredCount 套 · 共 $outfitCount 套" else "共 $outfitCount 套"
+        YigeView.CLOSET -> if (closetFiltering) "筛选出 $closetFilteredCount 件 · 共 $itemCount 件" else "$itemCount 件单品"
         YigeView.FIT -> "保留姿势与场景"
-        YigeView.LOOKBOOK -> "拖动旋转 · 点人物看单品"
+        YigeView.LOOKBOOK -> if (lookbookGridView) "点人物看整套与单品" else "拖动旋转 · 点人物看单品"
     }
     Row(
         modifier = modifier
@@ -1095,6 +1111,8 @@ private fun SettingsSheet(
     var aiApiKey by remember(settings.aiApiKey) { mutableStateOf(settings.aiApiKey) }
     var aiBaseUrl by remember(settings.aiBaseUrl) { mutableStateOf(settings.aiBaseUrl) }
     var aiModel by remember(settings.aiModel) { mutableStateOf(settings.aiModel) }
+    var currencyPickerOpen by remember { mutableStateOf(false) }
+    var confirmResetOpen by remember { mutableStateOf(false) }
 
     IosModalSheet(title = "设置", onDismiss = onDismiss, confirmLabel = "完成", onConfirm = onDismiss) {
         Text(
@@ -1144,7 +1162,7 @@ private fun SettingsSheet(
                 IosSwitch(checked = settings.reduceMotion, onCheckedChange = { v -> scope.launch { container.settingsStore.setReduceMotion(v) } })
             })
             Hairline()
-            ListRow("默认货币", value = settings.currency)
+            ListRow("默认货币", value = settings.currency, showChevron = true, onClick = { currencyPickerOpen = true })
         }
         Spacer(Modifier.height(16.dp))
         Text(
@@ -1321,28 +1339,77 @@ private fun SettingsSheet(
         )
         Spacer(Modifier.height(16.dp))
         GroupContainer(Modifier.fillMaxWidth()) {
-            ListRow("清除缓存", showChevron = true, onClick = {
+            ListRow("清除缓存", subtitle = "只清理临时文件，不影响衣橱、日记与试穿结果", showChevron = true, onClick = {
                 scope.launch(Dispatchers.IO) {
-                    runCatching {
-                        File(context.filesDir, "results").deleteRecursively()
-                        context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
-                    }
+                    runCatching { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
                     withContext(Dispatchers.Main) { toastHost.show("缓存已清除") }
                 }
             })
             Hairline()
-            ListRow("重置数据", titleColor = DangerText, showChevron = true, onClick = {
-                scope.launch(Dispatchers.IO) {
-                    runCatching {
-                        container.database.clearAllTables()
-                        Seed.seedIfEmpty(container.database)
-                    }
-                    withContext(Dispatchers.Main) { toastHost.show("数据已重置") }
-                }
-            })
+            ListRow("重置数据", titleColor = DangerText, showChevron = true, onClick = { confirmResetOpen = true })
         }
     }
+
+    if (currencyPickerOpen) {
+        IosModalSheet(
+            title = "默认货币",
+            onDismiss = { currencyPickerOpen = false },
+            cancelLabel = "取消",
+        ) {
+            Text(
+                "衣橱价格、陈列购物袋与分享清单统一使用该货币符号，已填写的数值不会自动换算。",
+                style = TextStyle(fontFamily = YigeSans, fontSize = 13.sp, lineHeight = 19.sp, color = Ink2),
+            )
+            Spacer(Modifier.height(14.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                currencyOptions.forEach { (symbol, label) ->
+                    YigeChip(
+                        label = "$symbol $label",
+                        selected = settings.currency == symbol,
+                        onClick = {
+                            currencyPickerOpen = false
+                            if (symbol != settings.currency) {
+                                scope.launch {
+                                    container.settingsStore.setCurrency(symbol)
+                                    toastHost.show("默认货币已切换为 $symbol")
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+
+    if (confirmResetOpen) {
+        YigeConfirmDialog(
+            title = "重置数据",
+            message = "将清空衣橱单品、穿搭日记与 360° 形象，并恢复初始示例数据；此操作不可恢复。",
+            confirmLabel = "重置",
+            onConfirm = {
+                confirmResetOpen = false
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            container.database.clearAllTables()
+                            Seed.seedIfEmpty(container.database)
+                        }
+                    }
+                    toastHost.show("数据已重置")
+                }
+            },
+            onCancel = { confirmResetOpen = false },
+        )
+    }
 }
+
+private val currencyOptions = listOf(
+    "¥" to "人民币",
+    "$" to "美元",
+    "€" to "欧元",
+    "£" to "英镑",
+)
 
 /** 设置项输入框：浅灰底圆角，可密码掩码 */
 @Composable
