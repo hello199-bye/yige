@@ -92,6 +92,7 @@ import com.yige.tablet.data.cutout.LookFigureStore
 import com.yige.tablet.data.cutout.PersonCutout
 import com.yige.tablet.data.db.ItemEntity
 import com.yige.tablet.data.db.Seed
+import com.yige.tablet.data.prefs.ExtraLook
 import com.yige.tablet.data.update.ApkInstaller
 import com.yige.tablet.data.update.GitHubUpdater
 import com.yige.tablet.data.update.UpdateUiState
@@ -112,12 +113,14 @@ import com.yige.tablet.ui.diary.DiaryScreen
 import com.yige.tablet.ui.fit.FitScreen
 import com.yige.tablet.ui.icons.YigeIcons
 import com.yige.tablet.ui.lookbook.Chrome
+import com.yige.tablet.ui.lookbook.CutoutMode
 import com.yige.tablet.ui.lookbook.CutoutPreviewDialog
 import com.yige.tablet.ui.lookbook.CutoutProcessingDialog
 import com.yige.tablet.ui.lookbook.CutoutUiState
 import com.yige.tablet.ui.lookbook.Look
 import com.yige.tablet.ui.lookbook.LookbookController
 import com.yige.tablet.ui.lookbook.LookbookOptions
+import com.yige.tablet.ui.lookbook.MAX_LOOKS
 import com.yige.tablet.ui.lookbook.ModelRingLookbook
 import com.yige.tablet.ui.lookbook.defaultLooks
 import com.yige.tablet.ui.theme.ButtonShape
@@ -178,66 +181,74 @@ fun YigeShell(container: AppContainer) {
     val railBackdrop = rememberLayerBackdrop()
     val settings by container.settingsStore.settings.collectAsState(initial = com.yige.tablet.data.prefs.YigeSettings())
 
-    // 人体图更换：相册选图 → 端侧抠图 → 预览确认 → 写入 files/looks 并持久化
+    // 人体图更换 / 添加人物：相册选图 → 端侧抠图 → 预览确认 → 写入 files/looks 并持久化
     val appContext = LocalContext.current
     var cutoutState by remember { mutableStateOf<CutoutUiState>(CutoutUiState.Idle) }
     var pendingReplaceLook by remember { mutableStateOf<Look?>(null) }
+    var pendingAddFigure by remember { mutableStateOf(false) }
+    var pendingAddedLookId by remember { mutableStateOf<String?>(null) }
     var lookImageRevision by remember { mutableIntStateOf(0) }
     val pickImageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        val look = pendingReplaceLook
+        val replaceLook = pendingReplaceLook
+        val adding = pendingAddFigure
         pendingReplaceLook = null
-        if (uri != null && look != null) {
-            val aiConfig = ExternalAiClient.Config(settings.aiProvider, settings.aiApiKey, settings.aiBaseUrl, settings.aiModel)
-            cutoutState = CutoutUiState.Processing(look.id, look.name)
-            scope.launch {
-                var externalFailure: String? = null
-                val cutout = withContext(Dispatchers.Default) {
-                    runCatching {
-                        val bitmap = PersonCutout.decode(appContext, uri) ?: return@runCatching null
-                        try {
-                            // 半身照会被识别出来：配置了外部 AI 时先调外部图像编辑接口，失败再用本机模板补全
-                            PersonCutout.cutout(
-                                context = appContext,
-                                source = bitmap,
-                                lookId = look.id,
-                                onCompleting = {
-                                    scope.launch {
-                                        cutoutState = CutoutUiState.Processing(
-                                            look.id, look.name,
-                                            completing = true,
-                                            external = aiConfig.usable,
-                                        )
+        pendingAddFigure = false
+        if (uri == null || (!adding && replaceLook == null)) return@rememberLauncherForActivityResult
+        val picked = uri
+        val mode = if (adding) CutoutMode.ADD else CutoutMode.REPLACE
+        val targetId = if (adding) "custom-${System.currentTimeMillis()}" else replaceLook!!.id
+        val targetName = if (adding) nextCustomLookName(settings.addedLooks) else replaceLook!!.name
+        val aiConfig = ExternalAiClient.Config(settings.aiProvider, settings.aiApiKey, settings.aiBaseUrl, settings.aiModel)
+        cutoutState = CutoutUiState.Processing(targetId, targetName, mode = mode)
+        scope.launch {
+            var externalFailure: String? = null
+            val cutout = withContext(Dispatchers.Default) {
+                runCatching {
+                    val bitmap = PersonCutout.decode(appContext, picked) ?: return@runCatching null
+                    try {
+                        // 半身照会被识别出来：配置了外部 AI 时先调外部图像编辑接口，失败再用本机模板补全
+                        PersonCutout.cutout(
+                            context = appContext,
+                            source = bitmap,
+                            lookId = targetId,
+                            onCompleting = {
+                                scope.launch {
+                                    cutoutState = CutoutUiState.Processing(
+                                        targetId, targetName,
+                                        completing = true,
+                                        external = aiConfig.usable,
+                                        mode = mode,
+                                    )
+                                }
+                            },
+                            externalComplete = if (aiConfig.usable) { src ->
+                                when (val r = ExternalAiClient.edit(aiConfig, src)) {
+                                    is ExternalAiClient.Result.Success -> r.bitmap
+                                    is ExternalAiClient.Result.Failure -> {
+                                        externalFailure = r.reason
+                                        null
                                     }
-                                },
-                                externalComplete = if (aiConfig.usable) { src ->
-                                    when (val r = ExternalAiClient.edit(aiConfig, src)) {
-                                        is ExternalAiClient.Result.Success -> r.bitmap
-                                        is ExternalAiClient.Result.Failure -> {
-                                            externalFailure = r.reason
-                                            null
-                                        }
-                                    }
-                                } else {
-                                    null
-                                },
-                            )
-                        } finally {
-                            bitmap.recycle()
-                        }
-                    }.getOrNull()
-                }
-                cutoutState = if (cutout != null) {
-                    if (aiConfig.usable) {
-                        toastHost.show(
-                            if (cutout.byExternal) "已通过外部 AI 补全全身"
-                            else "外部 AI 补全未成功（${externalFailure ?: "返回结果不可用"}），已用本机 AI 补全"
+                                }
+                            } else {
+                                null
+                            },
                         )
+                    } finally {
+                        bitmap.recycle()
                     }
-                    CutoutUiState.Ready(look.id, look.name, cutout)
-                } else {
-                    toastHost.show("未识别到人像，请换一张人像清晰、背景干净的照片")
-                    CutoutUiState.Idle
+                }.getOrNull()
+            }
+            cutoutState = if (cutout != null) {
+                if (aiConfig.usable) {
+                    toastHost.show(
+                        if (cutout.byExternal) "已通过外部 AI 补全全身"
+                        else "外部 AI 补全未成功（${externalFailure ?: "返回结果不可用"}），已用本机 AI 补全"
+                    )
                 }
+                CutoutUiState.Ready(targetId, targetName, cutout, mode)
+            } else {
+                toastHost.show("未识别到人像，请换一张人像清晰、背景干净的照片")
+                CutoutUiState.Idle
             }
         }
     }
@@ -282,18 +293,42 @@ fun YigeShell(container: AppContainer) {
 
     val outfits by container.outfitRepository.observeOutfits().collectAsState(initial = emptyList())
     val items by container.itemRepository.observeItems().collectAsState(initial = emptyList())
-    val lookbookLooks = remember(settings.customLookIds, lookImageRevision) {
-        defaultLooks.map { look ->
-            if (look.id in settings.customLookIds) {
-                val full = LookFigureStore.fullFile(appContext, look.id)
-                val thumb = LookFigureStore.thumbFile(appContext, look.id)
-                if (full.exists()) {
-                    look.copy(
-                        image = LookFigureStore.fileUri(full),
-                        thumbnail = LookFigureStore.fileUri(if (thumb.exists()) thumb else full),
-                    )
+    val addedLookIds = remember(settings.addedLooks) { settings.addedLooks.map { it.id }.toSet() }
+    val lookbookLooks = remember(settings.customLookIds, settings.deletedLookIds, settings.addedLooks, lookImageRevision) {
+        val defaults = defaultLooks
+            .filter { it.id !in settings.deletedLookIds }
+            .map { look ->
+                if (look.id in settings.customLookIds) {
+                    val full = LookFigureStore.fullFile(appContext, look.id)
+                    val thumb = LookFigureStore.thumbFile(appContext, look.id)
+                    if (full.exists()) {
+                        look.copy(
+                            image = LookFigureStore.fileUri(full),
+                            thumbnail = LookFigureStore.fileUri(if (thumb.exists()) thumb else full),
+                        )
+                    } else look
                 } else look
-            } else look
+            }
+        val added = settings.addedLooks.mapNotNull { spec ->
+            val full = LookFigureStore.fullFile(appContext, spec.id)
+            if (!full.exists()) return@mapNotNull null
+            val thumb = LookFigureStore.thumbFile(appContext, spec.id)
+            Look(
+                id = spec.id,
+                name = spec.name,
+                image = LookFigureStore.fileUri(full),
+                thumbnail = LookFigureStore.fileUri(if (thumb.exists()) thumb else full),
+            )
+        }
+        (defaults + added).take(MAX_LOOKS)
+    }
+    // 新增人物保存后，环形陈列自动聚焦到新人物
+    LaunchedEffect(lookbookLooks) {
+        val target = pendingAddedLookId ?: return@LaunchedEffect
+        val idx = lookbookLooks.indexOfFirst { it.id == target }
+        if (idx >= 0) {
+            pendingAddedLookId = null
+            lookbookController.focusLook(idx)
         }
     }
     val viewSlidePx = with(LocalDensity.current) { Motion.VIEW_SWITCH_OFFSET_DP.dp.roundToPx() }
@@ -474,9 +509,45 @@ fun YigeShell(container: AppContainer) {
                                 autoplayInterval = 6000,
                                 reducedMotion = settings.reduceMotion || container.settingsStore.systemAnimationsDisabled(),
                                 active = settings.lookbookActive,
-                                onLookOpen = { look, _ -> toastHost.show("${look.name} · 点圆点看单品") },
+                                onLookOpen = { look, _ ->
+                                    if (look.pieces.isNotEmpty()) toastHost.show("${look.name} · 点圆点看单品")
+                                },
                                 customLookIds = settings.customLookIds,
+                                addedLookIds = addedLookIds,
+                                maxLooks = MAX_LOOKS,
+                                onAddFigure = {
+                                    if (lookbookLooks.size >= MAX_LOOKS) {
+                                        toastHost.show("人物最多 $MAX_LOOKS 个，请先删除一个")
+                                    } else {
+                                        pendingReplaceLook = null
+                                        pendingAddFigure = true
+                                        pickImageLauncher.launch("image/*")
+                                    }
+                                },
+                                onDeleteFigure = { look, _ ->
+                                    val idx = lookbookLooks.indexOfFirst { it.id == look.id }
+                                    when {
+                                        lookbookLooks.size <= 1 -> toastHost.show("至少保留 1 个人物")
+                                        idx < 0 -> Unit
+                                        else -> {
+                                            lookbookController.onLookRemoved(idx, look.id)
+                                            val isDefault = defaultLooks.any { it.id == look.id }
+                                            scope.launch {
+                                                if (isDefault) {
+                                                    container.settingsStore.addDeletedLookId(look.id)
+                                                    container.settingsStore.removeCustomLookId(look.id)
+                                                } else {
+                                                    container.settingsStore.removeAddedLook(look.id)
+                                                }
+                                                withContext(Dispatchers.IO) { LookFigureStore.remove(appContext, look.id) }
+                                                lookImageRevision++
+                                                toastHost.show("已删除人物「${look.name}」")
+                                            }
+                                        }
+                                    }
+                                },
                                 onReplaceFigure = { look, _ ->
+                                    pendingAddFigure = false
                                     pendingReplaceLook = look
                                     pickImageLauncher.launch("image/*")
                                 },
@@ -572,27 +643,60 @@ fun YigeShell(container: AppContainer) {
             state = cs,
             onApply = {
                 cutoutState = CutoutUiState.Idle
-                scope.launch {
-                    val ok = withContext(Dispatchers.IO) { LookFigureStore.save(appContext, cs.lookId, cs.cutout) }
-                    if (ok) {
-                        container.settingsStore.addCustomLookId(cs.lookId)
-                        lookImageRevision++
-                        toastHost.show("已更换「${cs.lookName}」人体图")
-                    } else {
-                        toastHost.show("保存人体图失败，请重试")
+                pendingReplaceLook = null
+                pendingAddFigure = false
+                val addingFigure = cs.mode == CutoutMode.ADD
+                val currentTotal = defaultLooks.count { it.id !in settings.deletedLookIds } + settings.addedLooks.size
+                if (addingFigure && currentTotal >= MAX_LOOKS) {
+                    toastHost.show("人物最多 $MAX_LOOKS 个，请先删除一个")
+                } else {
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { LookFigureStore.save(appContext, cs.lookId, cs.cutout) }
+                        if (!ok) {
+                            toastHost.show("保存人体图失败，请重试")
+                        } else if (addingFigure) {
+                            container.settingsStore.addAddedLook(ExtraLook(cs.lookId, cs.lookName))
+                            pendingAddedLookId = cs.lookId
+                            lookImageRevision++
+                            toastHost.show("已添加人物「${cs.lookName}」")
+                        } else {
+                            if (defaultLooks.any { it.id == cs.lookId }) {
+                                container.settingsStore.addCustomLookId(cs.lookId)
+                            }
+                            lookImageRevision++
+                            toastHost.show("已更换「${cs.lookName}」人体图")
+                        }
                     }
                 }
             },
             onRetry = {
                 cutoutState = CutoutUiState.Idle
-                defaultLooks.firstOrNull { it.id == cs.lookId }?.let { look ->
-                    pendingReplaceLook = look
+                if (cs.mode == CutoutMode.ADD) {
+                    pendingReplaceLook = null
+                    pendingAddFigure = true
                     pickImageLauncher.launch("image/*")
+                } else {
+                    val look = lookbookLooks.firstOrNull { it.id == cs.lookId }
+                    if (look != null) {
+                        pendingAddFigure = false
+                        pendingReplaceLook = look
+                        pickImageLauncher.launch("image/*")
+                    }
                 }
             },
-            onCancel = { cutoutState = CutoutUiState.Idle },
+            onCancel = {
+                cutoutState = CutoutUiState.Idle
+                pendingReplaceLook = null
+                pendingAddFigure = false
+            },
         )
     }
+}
+
+/** 自建人物默认名：「自建人物 N」，N 为已有自建人物最大编号 + 1 */
+private fun nextCustomLookName(existing: List<ExtraLook>): String {
+    val max = existing.mapNotNull { it.name.removePrefix("自建人物 ").toIntOrNull() }.maxOrNull() ?: 0
+    return "自建人物 ${max + 1}"
 }
 
 /** 页面内容避让左侧悬浮玻璃任务栏 */

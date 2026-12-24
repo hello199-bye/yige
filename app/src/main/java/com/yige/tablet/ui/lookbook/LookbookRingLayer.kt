@@ -98,8 +98,8 @@ internal fun LookbookRingLayer(
     val nodeWDp = (metrics.nodeW / density).dp
     val nodeMDp = (metrics.M / density).dp
 
-    // GRID 静态摆位（纯函数，随尺寸变化重算）
-    val gridPoses = remember(widthPx, heightPx, density, isMobile) {
+    // GRID 静态摆位（纯函数，随尺寸 / 数量变化重算）
+    val gridPoses = remember(widthPx, heightPx, density, isMobile, n) {
         List(n) { i ->
             RingMath.gridPose(
                 i = i, n = n, widthPx = widthPx, heightPx = heightPx,
@@ -113,9 +113,9 @@ internal fun LookbookRingLayer(
         RingMath.gridCells(n, widthPx, heightPx, density, isMobile)
     }
 
-    // 每节点 zIndex 派生值：仅在取整结果变化时触发重组
+    // 每节点 zIndex 派生值：仅在取整结果变化时触发重组（morphTs / 尺寸 / 数量变化后重建，避免闭包引用旧列表）
     val zIndices = List(n) { i ->
-        val holder = remember(i) {
+        val holder = remember(i, n, morphTs, widthPx, heightPx, density, isMobile) {
             derivedStateOf {
                 val ringZ = RingMath.ringPose(
                     i, spring.position, n, widthPx, heightPx, density, isMobile, metrics.B,
@@ -214,9 +214,12 @@ internal fun LookbookRingLayer(
                         scaleY = s
                         transformOrigin = TransformOrigin(0.5f, 1f)
                         alpha = if (dimmed) 0f else 1f
-                        // 环形离焦模糊：blur dp → RenderEffect（API 31+），GRID 时过渡到 0
+                        // 环形离焦模糊：blur dp → RenderEffect（API 31+），GRID 时过渡到 0。
+                        // 详情节点必须清掉模糊：RenderEffect 的离屏缓冲按节点自身尺寸裁切，
+                        // 而详情 FLIP 会把人物平移到节点边界之外，残留模糊会导致人物整块被裁掉（被遮挡）
                         if (android.os.Build.VERSION.SDK_INT >= 31) {
-                            val blurDp = ringPose.blurDp * (1f - blurTs[i].value)
+                            val inDetailNode = controller.detail == i
+                            val blurDp = if (inDetailNode) 0f else ringPose.blurDp * (1f - blurTs[i].value)
                             renderEffect = if (blurDp > 0.05f) {
                                 androidx.compose.ui.graphics.BlurEffect(
                                     blurDp * density * 0.6f,
@@ -359,7 +362,8 @@ internal fun LookbookRingLayer(
                 )
                 Spacer(Modifier.height(1.dp))
                 Text(
-                    text = "${look.pieces.size} 件 · ${Formats.price(options.currency, look.pieces.sumOf { it.price })}",
+                    text = if (look.pieces.isEmpty()) "自建人物"
+                    else "${look.pieces.size} 件 · ${Formats.price(options.currency, look.pieces.sumOf { it.price })}",
                     style = com.yige.tablet.ui.theme.NumberStyle.copy(fontSize = 11.sp, lineHeight = 14.sp, color = Ink3),
                     maxLines = 1,
                 )

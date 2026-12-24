@@ -3,11 +3,13 @@ package com.yige.tablet.ui.lookbook
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -27,26 +29,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.yige.tablet.ui.components.GarmentVectors
 import com.yige.tablet.ui.components.GroupContainer
 import com.yige.tablet.ui.components.Hairline
 import com.yige.tablet.ui.components.PrimaryButton
+import com.yige.tablet.ui.components.SecondaryButton
 import com.yige.tablet.ui.components.TextActionButton
 import com.yige.tablet.ui.components.YigeChip
 import com.yige.tablet.ui.components.YigeIcon
 import com.yige.tablet.ui.icons.YigeIcons
 import com.yige.tablet.ui.theme.AmountStyle
 import com.yige.tablet.ui.theme.DangerText
+import com.yige.tablet.ui.theme.DialogShape
 import com.yige.tablet.ui.theme.FillGray
 import com.yige.tablet.ui.theme.Ink
 import com.yige.tablet.ui.theme.Ink2
 import com.yige.tablet.ui.theme.Ink3
 import com.yige.tablet.ui.theme.Ink4
 import com.yige.tablet.ui.theme.NumberStyle
+import com.yige.tablet.ui.theme.PageBg
 import com.yige.tablet.ui.theme.YigeSans
 import com.yige.tablet.util.Formats
 import kotlin.math.roundToInt
@@ -75,104 +83,115 @@ internal fun LookbookDetailPanel(
     onAddFullLook: (missing: List<LookPiece>) -> Unit,
     onClose: () -> Unit,
     isCustomFigure: Boolean,
+    isAddedFigure: Boolean,
+    canResetFigure: Boolean,
     onReplaceFigure: () -> Unit,
     onResetFigure: () -> Unit,
+    onDeleteFigure: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val currency = options.currency
+    val hasPieces = look.pieces.isNotEmpty()
     val subtotal = look.pieces.sumOf { it.price }
     val discount = subtotal * options.bundleDiscount
     val total = subtotal - discount
     var hint by remember(look.id) { mutableStateOf<String?>(null) }
+    var confirmDelete by remember(look.id) { mutableStateOf(false) }
 
     fun inBag(piece: LookPiece) = controller.cart.any { it.lookId == look.id && it.pieceId == piece.id }
 
     Column(
         modifier = modifier
             .then(if (isMobile) Modifier else Modifier.width(360.dp))
-            .background(com.yige.tablet.ui.theme.PageBg)
+            .background(PageBg)
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = if (isMobile) 8.dp else 0.dp),
     ) {
         // 顶部：款名 / 完成
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(look.name, style = TextStyle(fontFamily = YigeSans, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.W600, color = Ink))
-                Text("${look.pieces.size} 件 · 整套 −${(options.bundleDiscount * 100).roundToInt()}%", style = com.yige.tablet.ui.theme.NumberStyle.copy(fontSize = 12.sp, lineHeight = 16.sp, color = Ink3))
+                Text(
+                    if (hasPieces) "${look.pieces.size} 件 · 整套 −${(options.bundleDiscount * 100).roundToInt()}%"
+                    else "自建人物 · 人像",
+                    style = NumberStyle.copy(fontSize = 12.sp, lineHeight = 16.sp, color = Ink3),
+                )
             }
             TextActionButton("完成", onClick = onClose, prominent = true)
         }
         Spacer(Modifier.height(8.dp))
 
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            GroupContainer(Modifier.fillMaxWidth()) {
-                look.pieces.forEachIndexed { index, piece ->
-                    val row = rows[piece.id] ?: ReceiptRowState()
-                    val already = inBag(piece)
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            // 48dp 圆角单品缩略图（与底栏胶囊同一套矢量单品插画）
-                            Box(
-                                Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(FillGray),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                YigeIcon(
-                                    GarmentVectors.byKey(defaultGarmentKeys[(lookIndex * 3 + index) % defaultGarmentKeys.size]),
-                                    size = 34.dp,
-                                    tint = null,
+            if (hasPieces) {
+                GroupContainer(Modifier.fillMaxWidth()) {
+                    look.pieces.forEachIndexed { index, piece ->
+                        val row = rows[piece.id] ?: ReceiptRowState()
+                        val already = inBag(piece)
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                // 48dp 圆角单品缩略图（与底栏胶囊同一套矢量单品插画）
+                                Box(
+                                    Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(FillGray),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    YigeIcon(
+                                        GarmentVectors.byKey(look.id.hashCode().let { h -> defaultGarmentKeys[((h * 3 + index) % defaultGarmentKeys.size + defaultGarmentKeys.size) % defaultGarmentKeys.size] }),
+                                        size = 34.dp,
+                                        tint = null,
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(piece.name, style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.W500, color = Ink))
+                                    Text(kindLabel(piece.kind), style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, color = Ink3))
+                                }
+                                Text(Formats.price(currency, piece.price), style = NumberStyle.copy(fontSize = 14.sp, color = Ink))
+                                Spacer(Modifier.width(10.dp))
+                                val label = when {
+                                    already -> "已加入"
+                                    row.expanded -> "加入购物袋"
+                                    else -> "添加"
+                                }
+                                TextActionButton(
+                                    label,
+                                    onClick = {
+                                        if (!row.expanded) {
+                                            val sizes = piece.sizesOrDefault()
+                                            onRowChange(piece.id, row.copy(expanded = true, selectedSize = row.selectedSize ?: sizes.firstOrNull()))
+                                        } else {
+                                            val size = row.selectedSize ?: piece.sizesOrDefault().first()
+                                            onRowChange(piece.id, row.copy(expanded = true, selectedSize = size))
+                                            onAddPiece(piece, size)
+                                        }
+                                    },
+                                    prominent = !already,
+                                    enabled = !already,
                                 )
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(piece.name, style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.W500, color = Ink))
-                                Text(kindLabel(piece.kind), style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, color = Ink3))
-                            }
-                            Text(Formats.price(currency, piece.price), style = NumberStyle.copy(fontSize = 14.sp, color = Ink))
-                            Spacer(Modifier.width(10.dp))
-                            val label = when {
-                                already -> "已加入"
-                                row.expanded -> "加入购物袋"
-                                else -> "添加"
-                            }
-                            TextActionButton(
-                                label,
-                                onClick = {
-                                    if (!row.expanded) {
-                                        val sizes = piece.sizesOrDefault()
-                                        onRowChange(piece.id, row.copy(expanded = true, selectedSize = row.selectedSize ?: sizes.firstOrNull()))
-                                    } else {
-                                        val size = row.selectedSize ?: piece.sizesOrDefault().first()
-                                        onRowChange(piece.id, row.copy(expanded = true, selectedSize = size))
-                                        onAddPiece(piece, size)
-                                    }
-                                },
-                                prominent = !already,
-                                enabled = !already,
-                            )
-                        }
-                        AnimatedVisibility(visible = row.expanded || (controller.focusPieceId == piece.id)) {
-                            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                piece.sizesOrDefault().forEach { size ->
-                                    val selected = row.selectedSize == size
-                                    Box(
-                                        modifier = Modifier
-                                            .height(26.dp)
-                                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
-                                            .background(if (selected) Ink else FillGray)
-                                            .clickable(enabled = !already) { onRowChange(piece.id, row.copy(expanded = true, selectedSize = size)) }
-                                            .padding(horizontal = 12.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(size, style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, fontWeight = if (selected) FontWeight.W600 else FontWeight.W500, color = if (selected) androidx.compose.ui.graphics.Color.White else Ink))
+                            AnimatedVisibility(visible = row.expanded || (controller.focusPieceId == piece.id)) {
+                                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    piece.sizesOrDefault().forEach { size ->
+                                        val selected = row.selectedSize == size
+                                        Box(
+                                            modifier = Modifier
+                                                .height(26.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(if (selected) Ink else FillGray)
+                                                .clickable(enabled = !already) { onRowChange(piece.id, row.copy(expanded = true, selectedSize = size)) }
+                                                .padding(horizontal = 12.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(size, style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, fontWeight = if (selected) FontWeight.W600 else FontWeight.W500, color = if (selected) Color.White else Ink))
+                                        }
                                     }
                                 }
                             }
                         }
+                        if (index < look.pieces.lastIndex) Hairline()
                     }
-                    if (index < look.pieces.lastIndex) Hairline()
                 }
+                Spacer(Modifier.height(10.dp))
             }
 
-            Spacer(Modifier.height(10.dp))
             GroupContainer(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
@@ -185,24 +204,46 @@ internal fun LookbookDetailPanel(
                     Column(Modifier.weight(1f)) {
                         Text("人体图", style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.W500, color = Ink))
                         Text(
-                            if (isCustomFigure) "已使用自定义人像" else "默认模特 · 可从照片抠出人像",
+                            when {
+                                isAddedFigure -> "自建人物 · 可更换人像"
+                                isCustomFigure -> "已使用自定义人像"
+                                else -> "默认模特 · 可从照片抠出人像"
+                            },
                             style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, color = Ink3),
                         )
                     }
-                    if (isCustomFigure) {
+                    if (canResetFigure) {
                         TextActionButton("恢复默认", onClick = onResetFigure)
                     }
                     TextActionButton("更换", onClick = onReplaceFigure, prominent = true)
                 }
             }
 
+            if (hasPieces) {
+                Spacer(Modifier.height(10.dp))
+                GroupContainer(Modifier.fillMaxWidth()) {
+                    TotalRow("小计", Formats.price(currency, subtotal), emphasized = false)
+                    Hairline()
+                    TotalRow("整套优惠 −${(options.bundleDiscount * 100).roundToInt()}%", "−${Formats.price(currency, discount)}", emphasized = false)
+                    Hairline()
+                    TotalRow("合计", Formats.price(currency, total), emphasized = true)
+                }
+            }
+
             Spacer(Modifier.height(10.dp))
             GroupContainer(Modifier.fillMaxWidth()) {
-                TotalRow("小计", Formats.price(currency, subtotal), emphasized = false)
-                Hairline()
-                TotalRow("整套优惠 −${(options.bundleDiscount * 100).roundToInt()}%", "−${Formats.price(currency, discount)}", emphasized = false)
-                Hairline()
-                TotalRow("合计", Formats.price(currency, total), emphasized = true)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { confirmDelete = true }
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    YigeIcon(YigeIcons.Delete, tint = DangerText, size = 15.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("删除人物", style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.W500, color = DangerText))
+                }
             }
 
             hint?.let {
@@ -213,27 +254,75 @@ internal fun LookbookDetailPanel(
         }
 
         // 主按钮固定在面板底部：无论内容多长、窗口多矮都完整露出
-        PrimaryButton(
-            text = "添加整套到购物袋",
-            onClick = {
-                val missing = look.pieces.filter { piece ->
-                    val row = rows[piece.id] ?: ReceiptRowState()
-                    !inBag(piece) && row.selectedSize == null
-                }
-                if (missing.isEmpty()) {
-                    val pending = look.pieces.filter { !inBag(it) }
-                    if (pending.isNotEmpty()) onAddFullLook(pending)
-                    hint = "整套已加入购物袋"
-                } else {
-                    missing.forEach { piece ->
+        if (hasPieces) {
+            PrimaryButton(
+                text = "添加整套到购物袋",
+                onClick = {
+                    val missing = look.pieces.filter { piece ->
                         val row = rows[piece.id] ?: ReceiptRowState()
-                        onRowChange(piece.id, row.copy(expanded = true, selectedSize = row.selectedSize ?: piece.sizesOrDefault().firstOrNull()))
+                        !inBag(piece) && row.selectedSize == null
                     }
-                    hint = "请先为 ${missing.size} 件单品选择尺码"
-                }
+                    if (missing.isEmpty()) {
+                        val pending = look.pieces.filter { !inBag(it) }
+                        if (pending.isNotEmpty()) onAddFullLook(pending)
+                        hint = "整套已加入购物袋"
+                    } else {
+                        missing.forEach { piece ->
+                            val row = rows[piece.id] ?: ReceiptRowState()
+                            onRowChange(piece.id, row.copy(expanded = true, selectedSize = row.selectedSize ?: piece.sizesOrDefault().firstOrNull()))
+                        }
+                        hint = "请先为 ${missing.size} 件单品选择尺码"
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+
+    if (confirmDelete) {
+        DeleteFigureDialog(
+            lookName = look.name,
+            onConfirm = {
+                confirmDelete = false
+                onDeleteFigure()
             },
-            modifier = Modifier.fillMaxWidth(),
+            onCancel = { confirmDelete = false },
         )
+    }
+}
+
+/** 删除人物二次确认 */
+@Composable
+private fun DeleteFigureDialog(lookName: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.18f))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onCancel),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier
+                    .width(340.dp)
+                    .clip(DialogShape)
+                    .background(PageBg)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .padding(20.dp),
+            ) {
+                Text("删除人物", style = TextStyle(fontFamily = YigeSans, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.W600, color = Ink))
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "删除「$lookName」后，该人物将从环形陈列中移除，购物袋里对应的单品也会一起清掉。",
+                    style = TextStyle(fontFamily = YigeSans, fontSize = 13.sp, lineHeight = 19.sp, color = Ink2),
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecondaryButton("取消", onCancel, Modifier.weight(1f))
+                    SecondaryButton("删除", onConfirm, Modifier.weight(1f), danger = true)
+                }
+            }
+        }
     }
 }
 

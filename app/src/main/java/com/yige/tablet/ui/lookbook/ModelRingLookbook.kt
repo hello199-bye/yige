@@ -65,6 +65,12 @@ fun ModelRingLookbook(
 ) {
     val density = LocalDensity.current.density
     val n = options.looks.size
+    // 宿主列表增删后先把控制器下标收敛到有效范围（必须在读取 looks[active] 之前）
+    if (n > 0) state.syncLookCount(n)
+    if (n == 0) {
+        Box(modifier.clipToBounds().background(Color(options.background)))
+        return
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -97,6 +103,26 @@ fun ModelRingLookbook(
         val rowsCache = remember { mutableStateMapOf<Int, androidx.compose.runtime.snapshots.SnapshotStateMap<String, ReceiptRowState>>() }
         val rows = remember(state.detail) {
             rowsCache.getOrPut(state.detail ?: -1) { mutableStateMapOf() }
+        }
+
+        // ---- 人物增删：按新数量重建的动画态对齐当前视图，清掉按下标缓存的加载/行状态 ----
+        LaunchedEffect(n) {
+            state.syncLookCount(n)
+            rowsCache.clear()
+            fullReady.clear()
+            val toGrid = state.view == LookView.GRID
+            val snap = if (toGrid) 1f else 0f
+            morphTs.forEach { it.snapTo(snap) }
+            captionTs.forEach { it.snapTo(snap) }
+            blurTs.forEach { it.snapTo(snap) }
+            spring.snapTo(state.active.toFloat())
+            frameTick.intValue++
+        }
+
+        // ---- 列表增删 / 新增人物聚焦后，环形直接吸附到 active ----
+        LaunchedEffect(state.snapSeq) {
+            spring.snapTo(state.active.toFloat())
+            frameTick.intValue++
         }
 
         fun pushSpring(target: Float) {
@@ -205,7 +231,10 @@ fun ModelRingLookbook(
         LaunchedEffect(state.detail) {
             val detailIndex = state.detail
             if (detailIndex != null) {
-                spring.stop()
+                // 拖拽 / 自动播放途中点开详情时弹簧可能停在半格：吸附到整格，
+                // 让 FLIP 起点是正面居中的人体，关闭详情后环形也停在整数位
+                spring.snapTo(detailIndex.toFloat())
+                frameTick.intValue++
                 val look = options.looks[detailIndex]
                 options.onLookOpen(look, detailIndex)
                 state.focusPieceId?.let { pieceId ->
@@ -408,7 +437,9 @@ fun ModelRingLookbook(
                         controller = state,
                         onOpenIndex = { state.openPanel() },
                         onReplaceFigure = { options.onReplaceFigure(options.looks[state.active], state.active) },
-                        customFigure = options.looks[state.active].id in options.customLookIds,
+                        onAddFigure = { options.onAddFigure() },
+                        customFigure = options.looks[state.active].id in options.customLookIds ||
+                            options.looks[state.active].id in options.addedLookIds,
                         // 陈列页全幅铺满，顶部控件避让左侧悬浮玻璃任务栏
                         modifier = Modifier.align(Alignment.TopStart).padding(start = Dimens.RailWidth),
                     )
@@ -480,9 +511,14 @@ fun ModelRingLookbook(
                             )
                         },
                         onClose = { state.closeDetail() },
-                        isCustomFigure = state.detail?.let { options.looks[it].id in options.customLookIds } ?: false,
+                        isCustomFigure = state.detail?.let {
+                            options.looks[it].id in options.customLookIds || options.looks[it].id in options.addedLookIds
+                        } ?: false,
+                        isAddedFigure = state.detail?.let { options.looks[it].id in options.addedLookIds } ?: false,
+                        canResetFigure = state.detail?.let { options.looks[it].id in options.customLookIds } ?: false,
                         onReplaceFigure = { state.detail?.let { options.onReplaceFigure(options.looks[it], it) } },
                         onResetFigure = { state.detail?.let { options.onResetFigure(options.looks[it], it) } },
+                        onDeleteFigure = { state.detail?.let { options.onDeleteFigure(options.looks[it], it) } },
                     )
                 }
 

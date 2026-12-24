@@ -114,18 +114,26 @@ internal fun LookbookBottomBar(
     }
 }
 
-/** 顶部控制：左索引、右分段控件 + 更换人体图 + 播放/暂停 */
+/** 顶部控制：左索引、右分段控件 + 添加人物 + 更换人体图 + 播放/暂停 */
 @Composable
 internal fun LookbookTopControls(
     controller: LookbookController,
     onOpenIndex: () -> Unit,
     onReplaceFigure: () -> Unit,
+    onAddFigure: () -> Unit,
     customFigure: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         FloatingCapsule(YigeIcons.List, onClick = onOpenIndex, contentDescription = "索引", tint = Ink2)
         Spacer(Modifier.weight(1f))
+        FloatingCapsule(
+            icon = YigeIcons.Plus,
+            onClick = onAddFigure,
+            contentDescription = "添加人物",
+            tint = Ink2,
+        )
+        Spacer(Modifier.width(8.dp))
         FloatingCapsule(
             icon = YigeIcons.Photo,
             onClick = onReplaceFigure,
@@ -247,13 +255,35 @@ internal fun IndexPanel(
                                 style = TextStyle(fontFamily = YigeSans, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = if (selected) FontWeight.W600 else FontWeight.W400, color = Ink),
                                 modifier = Modifier.weight(1f),
                             )
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("${look.pieces.size} 件", style = NumberStyle.copy(fontSize = 11.sp, lineHeight = 13.sp, color = Ink3))
-                                Text(Formats.price(options.currency, look.pieces.sumOf { it.price }), style = NumberStyle.copy(fontSize = 13.sp, lineHeight = 15.sp, color = Ink))
+                            if (look.pieces.isEmpty()) {
+                                Text("自建人物", style = NumberStyle.copy(fontSize = 11.sp, lineHeight = 13.sp, color = Ink3))
+                            } else {
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text("${look.pieces.size} 件", style = NumberStyle.copy(fontSize = 11.sp, lineHeight = 13.sp, color = Ink3))
+                                    Text(Formats.price(options.currency, look.pieces.sumOf { it.price }), style = NumberStyle.copy(fontSize = 13.sp, lineHeight = 15.sp, color = Ink))
+                                }
                             }
                         }
                         Hairline(startIndent = 44.dp)
                     }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            GroupContainer(Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            controller.closePanel()
+                            options.onAddFigure()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    YigeIcon(YigeIcons.Plus, tint = Ink, size = 14.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("添加人物", style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.W500, color = Ink), modifier = Modifier.weight(1f))
+                    Text("${options.looks.size}/${options.maxLooks}", style = NumberStyle.copy(fontSize = 12.sp, lineHeight = 15.sp, color = Ink3))
                 }
             }
         }

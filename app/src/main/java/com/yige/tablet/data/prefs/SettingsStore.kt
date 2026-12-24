@@ -13,6 +13,18 @@ import kotlinx.coroutines.flow.map
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
+/** 陈列页自建人物（图片存于 files/looks/<id>.png 与 files/thumbs/<id>.png） */
+data class ExtraLook(val id: String, val name: String)
+
+private fun parseAddedLooks(raw: String?): List<ExtraLook> =
+    raw?.split(',')?.mapNotNull { entry ->
+        val sep = entry.indexOf('|')
+        if (sep <= 0) null else ExtraLook(entry.substring(0, sep), entry.substring(sep + 1))
+    } ?: emptyList()
+
+private fun parseIdSet(raw: String?): Set<String> =
+    raw?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+
 data class YigeSettings(
     val autoplay: Boolean = true,
     val reduceMotion: Boolean = false,
@@ -22,6 +34,10 @@ data class YigeSettings(
     val cartJson: String = "[]",
     /** 已替换为自定义人体图的造型 id（对应 files/looks/<id>.png） */
     val customLookIds: Set<String> = emptySet(),
+    /** 陈列页被删除的默认人物 id */
+    val deletedLookIds: Set<String> = emptySet(),
+    /** 陈列页自建人物列表（按添加顺序追加到环末尾） */
+    val addedLooks: List<ExtraLook> = emptyList(),
     /** 半身照 AI 补全全身：local = 本机模板离线补全；openai / deepseek / custom = 外部 AI */
     val aiProvider: String = "local",
     val aiApiKey: String = "",
@@ -45,6 +61,8 @@ class SettingsStore(private val context: Context) {
         val lookbookActive = stringPreferencesKey("lookbookActive")
         val cartJson = stringPreferencesKey("cartJson")
         val customLookIds = stringPreferencesKey("customLookIds")
+        val deletedLookIds = stringPreferencesKey("deletedLookIds")
+        val addedLooks = stringPreferencesKey("addedLooks")
         val aiProvider = stringPreferencesKey("aiProvider")
         val aiApiKey = stringPreferencesKey("aiApiKey")
         val aiBaseUrl = stringPreferencesKey("aiBaseUrl")
@@ -62,7 +80,9 @@ class SettingsStore(private val context: Context) {
             lastView = p[Keys.lastView] ?: "diary",
             lookbookActive = p[Keys.lookbookActive]?.toIntOrNull() ?: 0,
             cartJson = p[Keys.cartJson] ?: "[]",
-            customLookIds = p[Keys.customLookIds]?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet(),
+            customLookIds = parseIdSet(p[Keys.customLookIds]),
+            deletedLookIds = parseIdSet(p[Keys.deletedLookIds]),
+            addedLooks = parseAddedLooks(p[Keys.addedLooks]),
             aiProvider = p[Keys.aiProvider] ?: "local",
             aiApiKey = p[Keys.aiApiKey] ?: "",
             aiBaseUrl = p[Keys.aiBaseUrl] ?: "",
@@ -92,8 +112,23 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun removeCustomLookId(id: String) = context.settingsDataStore.edit {
-        val cur = it[Keys.customLookIds]?.split(',')?.filter { v -> v.isNotBlank() }?.toSet() ?: emptySet()
+        val cur = parseIdSet(it[Keys.customLookIds])
         it[Keys.customLookIds] = (cur - id).joinToString(",")
+    }
+
+    suspend fun addDeletedLookId(id: String) = context.settingsDataStore.edit {
+        val cur = parseIdSet(it[Keys.deletedLookIds])
+        it[Keys.deletedLookIds] = (cur + id).joinToString(",")
+    }
+
+    suspend fun addAddedLook(look: ExtraLook) = context.settingsDataStore.edit {
+        val cur = parseAddedLooks(it[Keys.addedLooks])
+        it[Keys.addedLooks] = (cur.filter { l -> l.id != look.id } + look).joinToString(",") { l -> "${l.id}|${l.name}" }
+    }
+
+    suspend fun removeAddedLook(id: String) = context.settingsDataStore.edit {
+        val cur = parseAddedLooks(it[Keys.addedLooks])
+        it[Keys.addedLooks] = cur.filter { l -> l.id != id }.joinToString(",") { l -> "${l.id}|${l.name}" }
     }
 
     suspend fun setAiConfig(provider: String, apiKey: String, baseUrl: String, model: String) =

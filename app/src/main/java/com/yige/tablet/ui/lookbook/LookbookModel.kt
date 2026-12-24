@@ -43,6 +43,9 @@ enum class LookView { RING, GRID }
 
 enum class Chrome { BAR, NONE }
 
+/** 陈列页人物上限（含默认人物与自建人物） */
+const val MAX_LOOKS = 9
+
 /** 单品默认尺码表：shoes → 40..45；accessory → 均码；其它 → S M L XL */
 fun defaultSizesFor(kind: String?): List<String> = when (kind) {
     "shoes" -> listOf("40", "41", "42", "43", "44", "45")

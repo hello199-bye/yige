@@ -59,8 +59,11 @@ internal fun LookbookDetailOverlay(
     onAddFullLook: (missing: List<LookPiece>) -> Unit,
     onClose: () -> Unit,
     isCustomFigure: Boolean,
+    isAddedFigure: Boolean,
+    canResetFigure: Boolean,
     onReplaceFigure: () -> Unit,
     onResetFigure: () -> Unit,
+    onDeleteFigure: () -> Unit,
 ) {
     val detailIndex = controller.detail ?: return
     val look = options.looks[detailIndex]
@@ -175,7 +178,8 @@ internal fun LookbookDetailOverlay(
                     options = options, look = look, controller = controller, isMobile = true,
                     lookIndex = detailIndex,
                     rows = rows, onRowChange = onRowChange, onAddPiece = onAddPiece, onAddFullLook = onAddFullLook, onClose = onClose,
-                    isCustomFigure = isCustomFigure, onReplaceFigure = onReplaceFigure, onResetFigure = onResetFigure,
+                    isCustomFigure = isCustomFigure, isAddedFigure = isAddedFigure, canResetFigure = canResetFigure,
+                    onReplaceFigure = onReplaceFigure, onResetFigure = onResetFigure, onDeleteFigure = onDeleteFigure,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -184,7 +188,8 @@ internal fun LookbookDetailOverlay(
                 options = options, look = look, controller = controller, isMobile = false,
                 lookIndex = detailIndex,
                 rows = rows, onRowChange = onRowChange, onAddPiece = onAddPiece, onAddFullLook = onAddFullLook, onClose = onClose,
-                isCustomFigure = isCustomFigure, onReplaceFigure = onReplaceFigure, onResetFigure = onResetFigure,
+                isCustomFigure = isCustomFigure, isAddedFigure = isAddedFigure, canResetFigure = canResetFigure,
+                onReplaceFigure = onReplaceFigure, onResetFigure = onResetFigure, onDeleteFigure = onDeleteFigure,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     // 底部主按钮固定露出，距屏幕底 24dp

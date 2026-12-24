@@ -2,6 +2,7 @@ package com.yige.tablet.ui.lookbook
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,10 +34,18 @@ data class LookbookOptions(
     val onCartChange: (List<CartEntry>) -> Unit = {},
     /** 已替换为自定义人体图的造型 id 集合（决定「恢复默认」是否可用） */
     val customLookIds: Set<String> = emptySet(),
+    /** 用户自建的人物 id 集合（没有默认人体图，不显示「恢复默认」） */
+    val addedLookIds: Set<String> = emptySet(),
+    /** 人物数量上限（默认人物 + 自建人物合计） */
+    val maxLooks: Int = MAX_LOOKS,
     /** 请求为某套造型更换人体图（宿主负责选图与抠图） */
     val onReplaceFigure: (Look, Int) -> Unit = { _, _ -> },
     /** 请求恢复某套造型的默认人体图 */
     val onResetFigure: (Look, Int) -> Unit = { _, _ -> },
+    /** 请求添加一个新人物（宿主负责选图、抠图与上限校验） */
+    val onAddFigure: () -> Unit = {},
+    /** 请求删除某个人物（宿主负责持久化与清理文件） */
+    val onDeleteFigure: (Look, Int) -> Unit = { _, _ -> },
 )
 
 /**
@@ -44,6 +53,14 @@ data class LookbookOptions(
  * 切走再回来状态保留。多实例各自持有自己的 controller，互不共享。
  */
 class LookbookController(initialActive: Int = 0) {
+
+    /** 当前人物数量（宿主传入的列表长度）；goTo / 拖拽取模都依赖它 */
+    var count by mutableIntStateOf(defaultLooks.size)
+        private set
+
+    /** 每次自增表示「环形吸附到 active」：列表增删、新增人物聚焦后由组件监听 */
+    var snapSeq by mutableIntStateOf(0)
+        private set
 
     var active by mutableStateOf(initialActive)
         internal set
@@ -72,8 +89,42 @@ class LookbookController(initialActive: Int = 0) {
     fun prev() = goTo(active - 1)
 
     fun goTo(index: Int) {
-        val n = defaultLooks.size
+        val n = count.coerceAtLeast(1)
         active = ((index % n) + n) % n
+    }
+
+    /** 与宿主列表长度同步：越界的 active / detail 一并收敛（空列表忽略） */
+    fun syncLookCount(n: Int) {
+        if (n <= 0) return
+        if (count != n) count = n
+        if (active >= n) active = n - 1
+        val d = detail
+        if (d != null && d >= n) detail = null
+    }
+
+    /** 删除人物：立即修正下标、关闭被删人物的详情、清掉购物袋里它的单品并吸附环形 */
+    fun onLookRemoved(index: Int, lookId: String) {
+        val n = count
+        if (n <= 1 || index !in 0 until n) return
+        val newCount = n - 1
+        count = newCount
+        active = when {
+            active > index -> active - 1
+            active >= newCount -> newCount - 1
+            else -> active
+        }
+        val d = detail
+        if (d != null) detail = if (d == index) null else if (d > index) d - 1 else d
+        cart = cart.filter { it.lookId != lookId }
+        snapSeq++
+    }
+
+    /** 新增人物后聚焦到它（宿主在新列表生效后调用） */
+    fun focusLook(index: Int) {
+        if (count <= 0) return
+        active = ((index % count) + count) % count
+        detail = null
+        snapSeq++
     }
 
     fun setView(value: LookView) {

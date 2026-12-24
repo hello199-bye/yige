@@ -44,6 +44,9 @@ import com.yige.tablet.ui.theme.Ink3
 import com.yige.tablet.ui.theme.PageBg
 import com.yige.tablet.ui.theme.YigeSans
 
+/** 抠图流程用途：更换现有造型的人体图 / 添加一个新的自建人物 */
+enum class CutoutMode { REPLACE, ADD }
+
 /** 人体图更换流程的界面状态（宿主 YigeShell 持有） */
 sealed interface CutoutUiState {
     data object Idle : CutoutUiState
@@ -52,8 +55,14 @@ sealed interface CutoutUiState {
         val lookName: String,
         val completing: Boolean = false,
         val external: Boolean = false,
+        val mode: CutoutMode = CutoutMode.REPLACE,
     ) : CutoutUiState
-    data class Ready(val lookId: String, val lookName: String, val cutout: PersonCutout.Cutout) : CutoutUiState
+    data class Ready(
+        val lookId: String,
+        val lookName: String,
+        val cutout: PersonCutout.Cutout,
+        val mode: CutoutMode = CutoutMode.REPLACE,
+    ) : CutoutUiState
 }
 
 /** 抠图 / AI 补全处理中：不可取消的模态进度卡片 */
@@ -125,7 +134,7 @@ internal fun CutoutPreviewDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "更换人体图",
+                            if (state.mode == CutoutMode.ADD) "添加人物" else "更换人体图",
                             style = TextStyle(fontFamily = YigeSans, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.W600, color = Ink),
                         )
                         Text(
@@ -143,7 +152,7 @@ internal fun CutoutPreviewDialog(
                 if (compact) {
                     PreviewCard(state, Modifier.fillMaxWidth().height(260.dp))
                     Spacer(Modifier.height(12.dp))
-                    ReplaceHint()
+                    ReplaceHint(state.mode)
                     Spacer(Modifier.height(12.dp))
                     PreviewActions(state, onApply, onRetry)
                 } else {
@@ -151,7 +160,7 @@ internal fun CutoutPreviewDialog(
                         PreviewCard(state, Modifier.width(252.dp).height(440.dp))
                         Spacer(Modifier.width(18.dp))
                         Column(Modifier.weight(1f).height(440.dp)) {
-                            ReplaceHint()
+                            ReplaceHint(state.mode)
                             Spacer(Modifier.weight(1f))
                             PreviewActions(state, onApply, onRetry)
                         }
@@ -178,7 +187,7 @@ private fun PreviewCard(state: CutoutUiState.Ready, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun ReplaceHint() {
+private fun ReplaceHint(mode: CutoutMode) {
     Column {
         Text(
             "抠图预览",
@@ -186,12 +195,20 @@ private fun ReplaceHint() {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "人像已自动去除背景，并按陈列画布比例对齐；应用后会替换当前造型的人物，单品热点仍保留原位置。",
+            if (mode == CutoutMode.ADD) {
+                "人像已自动去除背景，并按陈列画布比例对齐；添加后会作为新的自建人物出现在环形陈列中。"
+            } else {
+                "人像已自动去除背景，并按陈列画布比例对齐；应用后会替换当前造型的人物，单品热点仍保留原位置。"
+            },
             style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 18.sp, color = Ink2),
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            "· 支持全身或半身照，半身照会自动 AI 补全为全身\n· 建议选择正面、背景干净、人像清晰的照片\n· 抠图与补全在本机完成，图片不会上传\n· 可随时在详情里恢复默认人体图",
+            if (mode == CutoutMode.ADD) {
+                "· 支持全身或半身照，半身照会自动 AI 补全为全身\n· 建议选择正面、背景干净、人像清晰的照片\n· 抠图与补全在本机完成，图片不会上传\n· 陈列最多 $MAX_LOOKS 个人物，可随时删除"
+            } else {
+                "· 支持全身或半身照，半身照会自动 AI 补全为全身\n· 建议选择正面、背景干净、人像清晰的照片\n· 抠图与补全在本机完成，图片不会上传\n· 可随时在详情里恢复默认人体图"
+            },
             style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 19.sp, color = Ink3),
         )
     }
@@ -200,7 +217,11 @@ private fun ReplaceHint() {
 @Composable
 private fun PreviewActions(state: CutoutUiState.Ready, onApply: () -> Unit, onRetry: () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        PrimaryButton("应用到「${state.lookName}」", onClick = onApply, modifier = Modifier.fillMaxWidth())
+        PrimaryButton(
+            if (state.mode == CutoutMode.ADD) "添加为新人物" else "应用到「${state.lookName}」",
+            onClick = onApply,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Spacer(Modifier.height(8.dp))
         SecondaryButton("重新选图", onClick = onRetry, modifier = Modifier.fillMaxWidth())
     }
