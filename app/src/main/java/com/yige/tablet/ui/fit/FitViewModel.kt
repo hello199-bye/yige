@@ -13,6 +13,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yige.tablet.AppContainer
 import com.yige.tablet.data.db.ItemEntity
+import com.yige.tablet.data.db.OutfitEntity
+import com.yige.tablet.data.db.Seed
 import com.yige.tablet.data.repo.OutfitWithItems
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,7 +29,7 @@ import java.io.File
 class FitViewModel(private val container: AppContainer) : ViewModel() {
 
     val outfits: StateFlow<List<OutfitWithItems>> = container.outfitRepository.observeOutfits()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     var phase by mutableStateOf<FitPhase>(FitPhase.Idle)
         private set
@@ -93,14 +95,9 @@ class FitViewModel(private val container: AppContainer) : ViewModel() {
         val ready = phase
         if (ready !is FitPhase.Ready) return
         if (generateJob?.isActive == true) return
-        val baseOutfit = outfits.value.firstOrNull { it.id == selectedOutfitId }
-            ?: outfits.value.firstOrNull()
-        if (baseOutfit == null) {
-            toast("搭配数据还在加载，请稍后再试")
-            return
-        }
         generateJob?.cancel()
         generateJob = viewModelScope.launch {
+            val baseOutfit = resolveBaseOutfit()
             phase = FitPhase.Generating(stage = 0, progress = 0.25f)
             val result = container.fitService.generate(ready.photo, baseOutfit, fitItems) { stage ->
                 phase = FitPhase.Generating(stage = stage, progress = (stage + 1) / 4f)
@@ -120,6 +117,30 @@ class FitViewModel(private val container: AppContainer) : ViewModel() {
                 },
             )
         }
+    }
+
+    /** 取当前选中的搭配；缓存为空时直接读库，库里一套都没有时用带入单品 + 预置造型兜底，换装始终可点可用 */
+    private suspend fun resolveBaseOutfit(): OutfitWithItems {
+        val cached = outfits.value
+        cached.firstOrNull { it.id == selectedOutfitId }?.let { return it }
+        cached.firstOrNull()?.let { return it }
+        val fresh = container.outfitRepository.getOutfits()
+        fresh.firstOrNull { it.id == selectedOutfitId }?.let { return it }
+        fresh.firstOrNull()?.let { return it }
+        val seed = Seed.outfits.first()
+        return OutfitWithItems(
+            outfit = OutfitEntity(
+                id = seed.id,
+                date = seed.date,
+                season = seed.season,
+                label = seed.label,
+                figureImage = seed.lookImage,
+                photoImage = "figures/photo-${seed.id}.jpg",
+                palette = seed.palette,
+                createdAt = 0L,
+            ),
+            items = fitItems,
+        )
     }
 
     fun retry() {

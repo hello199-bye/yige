@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -178,20 +180,22 @@ fun DiaryScreen(
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     if (selected != null) {
                         PageContainer(Modifier.fillMaxSize()) {
-                            DiaryDetail(
-                                outfit = selected,
-                                generated = generated,
-                                generating = vm.generating,
-                                progress = vm.generatingProgress,
-                                previewHeight = 300.dp,
-                                onGenerate = { vm.generate360() },
-                                onShare = { toastHost.show("已保存到相册") },
-                                onDelete = {
-                                    vm.deleteCurrent()
-                                    toastHost.show("已删除这一套记录")
-                                },
-                                onItemClick = onItemClick,
-                            )
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                DiaryDetail(
+                                    outfit = selected,
+                                    generated = generated,
+                                    generating = vm.generating,
+                                    progress = vm.generatingProgress,
+                                    previewHeight = 300.dp,
+                                    onGenerate = { vm.generate360() },
+                                    onShare = { toastHost.show("已保存到相册") },
+                                    onDelete = {
+                                        vm.deleteCurrent()
+                                        toastHost.show("已删除这一套记录")
+                                    },
+                                    onItemClick = onItemClick,
+                                )
+                            }
                         }
                     } else {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -374,7 +378,7 @@ private fun DiaryDetail(
             val count = outfit.items.size
             Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 StatCell("本月穿着", 8 + count * 2, Modifier.weight(1f))
-                StatCell("重复穿搭", count - 1, Modifier.weight(1f))
+                StatCell("重复穿搭", (count - 1).coerceAtLeast(0), Modifier.weight(1f))
                 StatCell("新增单品", if (count > 3) 2 else 1, Modifier.weight(1f))
             }
         }

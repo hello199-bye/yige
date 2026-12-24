@@ -7,8 +7,8 @@ import com.yige.tablet.data.db.OutfitItemEntity
 import com.yige.tablet.data.db.OutfitItemJoin
 import com.yige.tablet.data.db.YigeDatabase
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 
 /** 领域模型：日记套 + 按 position 排序的单品 */
 data class OutfitWithItems(
@@ -24,10 +24,17 @@ class OutfitRepository(private val db: YigeDatabase) {
 
     private val dao = db.outfitDao()
 
+    /** 以 outfits 表为主组装：关联单品缺失（被删 / 关联丢失）的搭配仍保留，items 为空列表 */
     fun observeOutfits(): Flow<List<OutfitWithItems>> =
-        dao.observeJoin().map { rows -> rows.groupToOutfits() }
+        combine(dao.observeOutfits(), dao.observeJoin()) { outfits, rows ->
+            val itemsByOutfit = rows.groupItemsByOutfit()
+            outfits.map { outfit -> OutfitWithItems(outfit, itemsByOutfit[outfit.id].orEmpty()) }
+        }
 
-    suspend fun getOutfits(): List<OutfitWithItems> = dao.observeJoin().first().groupToOutfits()
+    suspend fun getOutfits(): List<OutfitWithItems> {
+        val itemsByOutfit = dao.observeJoin().first().groupItemsByOutfit()
+        return dao.getOutfits().map { outfit -> OutfitWithItems(outfit, itemsByOutfit[outfit.id].orEmpty()) }
+    }
 
     suspend fun getOutfit(id: String): OutfitWithItems? =
         observeOutfits().first().firstOrNull { it.id == id }
@@ -65,16 +72,9 @@ class OutfitRepository(private val db: YigeDatabase) {
 
     suspend fun incrementWear(itemId: String) = db.itemDao().incrementWear(itemId)
 
-    /** JOIN 行 → 分组，outfit 保持 date 降序、items 保持 position 升序 */
-    private fun List<OutfitItemJoin>.groupToOutfits(): List<OutfitWithItems> {
-        if (isEmpty()) return emptyList()
-        val result = LinkedHashMap<String, Pair<OutfitEntity, MutableList<Pair<Int, ItemEntity>>>>()
-        for (row in this) {
-            val entry = result.getOrPut(row.oId) { row.toOutfit() to mutableListOf() }
-            entry.second.add(row.position to row.toItem())
+    /** JOIN 行按 outfit 分组，items 保持 position 升序 */
+    private fun List<OutfitItemJoin>.groupItemsByOutfit(): Map<String, List<ItemEntity>> =
+        groupBy { it.oId }.mapValues { (_, rows) ->
+            rows.sortedBy { it.position }.map { it.toItem() }
         }
-        return result.values.map { (outfit, list) ->
-            OutfitWithItems(outfit, list.sortedBy { it.first }.map { it.second })
-        }
-    }
 }

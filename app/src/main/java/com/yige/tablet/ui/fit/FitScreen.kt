@@ -164,34 +164,42 @@ private fun OutfitPickerCard(vm: FitViewModel, outfits: List<OutfitWithItems>) {
     val context = LocalContext.current
     YigeCard(Modifier.fillMaxWidth(), padding = 0.dp) {
         CardHeader("选择搭配")
-        Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            outfits.forEach { outfit ->
-                val selected = vm.selectedOutfitId == outfit.id
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .aspectRatio(1f)
-                        .clip(InnerShape)
-                        .then(if (selected) Modifier.border(2.dp, Ink, InnerShape) else Modifier)
-                        .clickable { vm.selectOutfit(outfit) },
-                ) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context).data("file:///android_asset/${outfit.outfit.photoImage}").build(),
-                        contentDescription = outfit.outfit.label,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    Text(
-                        outfit.outfit.label,
-                        style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.W500, color = Ink),
-                        maxLines = 1,
+        if (outfits.isEmpty()) {
+            Text(
+                "还没有保存的搭配，将直接按本次所选单品换装",
+                style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 16.sp, color = Ink3),
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
+            )
+        } else {
+            Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                outfits.forEach { outfit ->
+                    val selected = vm.selectedOutfitId == outfit.id
+                    Box(
                         modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(6.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(Color.White.copy(alpha = 0.92f))
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                    )
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .clip(InnerShape)
+                            .then(if (selected) Modifier.border(2.dp, Ink, InnerShape) else Modifier)
+                            .clickable { vm.selectOutfit(outfit) },
+                    ) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context).data("file:///android_asset/${outfit.outfit.photoImage}").build(),
+                            contentDescription = outfit.outfit.label,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Text(
+                            outfit.outfit.label,
+                            style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.W500, color = Ink),
+                            maxLines = 1,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(6.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(Color.White.copy(alpha = 0.92f))
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                        )
+                    }
                 }
             }
         }
