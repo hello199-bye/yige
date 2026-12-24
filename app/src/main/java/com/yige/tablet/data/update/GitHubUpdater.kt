@@ -21,7 +21,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * 通过 GitHub Releases 检查并下载新版本 APK。
- * 更新源为公开仓库 owner/repo，读取 /releases/latest，资产里取第一个 .apk。
+ * 更新源为公开仓库 owner/repo：优先读 API /releases/latest；
+ * API 匿名限额（403/429）或不可用时自动改用 releases.atom + Release 网页资产列表作为备用更新源。
  */
 object GitHubUpdater {
 
@@ -59,6 +60,17 @@ object GitHubUpdater {
             .build()
     }
 
+    /** 公开网页 / Atom 源客户端：api.github.com 受限时的备用更新源 */
+    private val webClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /** 备用源取到的 .apk 资产 */
+    internal data class ApkAsset(val name: String, val url: String, val size: Long)
+
     /** 接受 owner/repo、github.com 链接（可带 /releases 等子路径），返回规范化 owner/repo；不合法返回 null */
     fun normalizeRepo(input: String): String? {
         var s = input.trim()
@@ -93,9 +105,9 @@ object GitHubUpdater {
 
     fun checkForUpdate(repoInput: String, currentVersion: String): CheckResult {
         val repo = normalizeRepo(repoInput) ?: return CheckResult.Failure("更新仓库格式应为 owner/repo")
-        val url = "https://api.github.com/repos/$repo/releases/latest"
-        return runCatching {
-            apiClient.newCall(apiRequest(url)).execute().use { resp ->
+        var fallbackReason: String? = null
+        val apiResult: CheckResult? = runCatching {
+            apiClient.newCall(apiRequest("https://api.github.com/repos/$repo/releases/latest")).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 when {
                     resp.isSuccessful -> {
@@ -114,11 +126,128 @@ object GitHubUpdater {
                         if (repoExists) CheckResult.Failure("仓库 $repo 还没有发布 Release")
                         else CheckResult.Failure("仓库 $repo 不存在或为私有仓库")
                     }
-                    resp.code == 403 || resp.code == 429 -> CheckResult.Failure("GitHub API 访问受限（HTTP ${resp.code}），请稍后再试")
+                    resp.code == 403 || resp.code == 429 -> {
+                        fallbackReason = apiLimitMessage(resp.code, resp.header("x-ratelimit-remaining"), resp.header("x-ratelimit-reset"), body)
+                        null
+                    }
+                    resp.code >= 500 -> {
+                        fallbackReason = "GitHub API 暂时不可用（HTTP ${resp.code}），请稍后重试"
+                        null
+                    }
                     else -> CheckResult.Failure("检查更新失败：HTTP ${resp.code}" + errorDetail(body))
                 }
             }
-        }.getOrElse { CheckResult.Failure("无法连接 GitHub：${it.message ?: "网络错误"}") }
+        }.getOrElse {
+            fallbackReason = "无法连接 GitHub：${it.message ?: "网络错误"}"
+            null
+        }
+        if (apiResult != null) return apiResult
+        // api.github.com 匿名请求限额（60 次/小时/IP）很容易被网络出口共享耗尽；
+        // 受限或不可用时改走 github.com 公开的 releases.atom 与 Release 网页资产列表，不消耗 API 额度
+        val webResult = runCatching { checkViaWeb(repo, currentVersion) }.getOrNull()
+        return webResult ?: CheckResult.Failure(fallbackReason ?: "检查更新失败，请稍后重试")
+    }
+
+    /** 备用更新源：releases.atom 取最新 Release，Release 网页资产列表取第一个 .apk */
+    internal fun checkViaWeb(repo: String, currentVersion: String): CheckResult {
+        val atom = webClient.newCall(webRequest("https://github.com/$repo/releases.atom")).execute().use { resp ->
+            if (!resp.isSuccessful) error("Atom 源 HTTP ${resp.code}")
+            resp.body?.string().orEmpty()
+        }
+        val latest = parseAtomLatest(atom, repo) ?: error("Atom 源没有 Release 条目")
+        val assetsHtml = runCatching {
+            webClient.newCall(webRequest("https://github.com/$repo/releases/expanded_assets/${latest.tag}")).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            }
+        }.getOrDefault("")
+        val apk = parseExpandedApk(assetsHtml)
+        val release = latest.copy(apkName = apk?.name, apkUrl = apk?.url, apkSize = apk?.size ?: 0L)
+        return if (isNewer(release.version, currentVersion)) CheckResult.Newer(release, currentVersion)
+        else CheckResult.UpToDate(currentVersion, release.tag)
+    }
+
+    /** 解析 releases.atom 的第一个（最新）条目 */
+    internal fun parseAtomLatest(atom: String, repo: String): Release? {
+        val entry = Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL).find(atom)?.groupValues?.get(1) ?: return null
+        fun text(tag: String): String? = Regex("<$tag[^>]*>(.*?)</$tag>", RegexOption.DOT_MATCHES_ALL)
+            .find(entry)?.groupValues?.get(1)?.trim()
+        val href = Regex("<link[^>]*href=\"([^\"]+)\"").find(entry)?.groupValues?.get(1).orEmpty()
+        val tag = href.substringAfter("/releases/tag/", "").trim('/').ifEmpty {
+            Regex("<id>([^<]+)</id>").find(entry)?.groupValues?.get(1)?.substringAfterLast('/', "").orEmpty()
+        }
+        if (tag.isEmpty()) return null
+        val pageUrl = href.ifEmpty { "https://github.com/$repo/releases/tag/$tag" }
+        return Release(
+            tag = tag,
+            version = tag.trimStart('v', 'V'),
+            title = decodeEntities(text("title").orEmpty()).ifEmpty { tag },
+            notes = htmlToNotes(text("content").orEmpty()),
+            pageUrl = pageUrl,
+            publishedAt = text("updated").orEmpty().take(10),
+            apkName = null,
+            apkUrl = null,
+            apkSize = 0L,
+        )
+    }
+
+    /** 解析 Release 页 expanded_assets 片段中的第一个 .apk 链接与显示大小 */
+    internal fun parseExpandedApk(html: String): ApkAsset? {
+        if (html.isBlank()) return null
+        val m = Regex("href=\"(/(?!/)[^\"]*?/releases/download/[^\"]+?\\.apk)\"", RegexOption.IGNORE_CASE).find(html) ?: return null
+        val path = m.groupValues[1]
+        val name = runCatching { java.net.URLDecoder.decode(path.substringAfterLast('/'), "UTF-8") }
+            .getOrDefault(path.substringAfterLast('/'))
+        val url = "https://github.com$path"
+        val tail = html.substring(m.range.last + 1, minOf(html.length, m.range.last + 1 + 4000))
+        val size = Regex(">\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(Bytes|KB|MB|GB)\\s*<", RegexOption.IGNORE_CASE).find(tail)?.let { sm ->
+            val v = sm.groupValues[1].toDoubleOrNull() ?: return@let 0L
+            when (sm.groupValues[2].lowercase()) {
+                "kb" -> (v * 1024).toLong()
+                "mb" -> (v * 1048576).toLong()
+                "gb" -> (v * 1073741824L).toLong()
+                else -> v.toLong()
+            }
+        } ?: 0L
+        return ApkAsset(name, url, size)
+    }
+
+    private fun webRequest(url: String): Request = Request.Builder()
+        .url(url)
+        .header("Accept", "application/atom+xml, text/html;q=0.9, */*;q=0.8")
+        .header("User-Agent", "YigeTablet/${BuildConfig.VERSION_NAME}")
+        .build()
+
+    internal fun apiLimitMessage(code: Int, remaining: String?, resetEpoch: String?, body: String): String {
+        val detail = errorDetail(body).removePrefix("：").takeIf { it.isNotBlank() }
+        if (remaining == "0") {
+            val resetText = resetEpoch?.toLongOrNull()?.let { epoch ->
+                java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(epoch * 1000))
+            }
+            return "GitHub API 匿名请求额度已用尽（每小时 60 次）" + (resetText?.let { "，预计 $it 恢复" } ?: "") + "，请稍后重试"
+        }
+        return "GitHub API 访问受限（HTTP $code）" + (detail?.let { "：$it" } ?: "") + "，请稍后重试"
+    }
+
+    private fun htmlToNotes(raw: String): String {
+        var s = decodeEntities(raw)
+        s = s.replace(Regex("(?i)<br\\s*/?>"), "\n")
+        s = s.replace(Regex("(?i)<li[^>]*>"), "· ")
+        s = s.replace(Regex("(?i)</?(p|div|ul|ol|li|h[1-6])[^>]*>"), "\n")
+        s = s.replace(Regex("<[^>]+>"), "")
+        // Atom 的 content 是 XML 转义过的 HTML，& 等实体可能被双重转义（&amp;amp;），剥离标签后再解一次
+        s = decodeEntities(s)
+        return s.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+    }
+
+    private fun decodeEntities(s: String): String {
+        var out = s
+            .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+            .replace("&#39;", "'").replace("&#x27;", "'").replace("&nbsp;", " ")
+        out = Regex("&#(x?)([0-9a-fA-F]+);").replace(out) { m ->
+            val code = m.groupValues[2].toIntOrNull(if (m.groupValues[1] == "x") 16 else 10)
+            if (code != null && code in 1..0x10FFFF) String(Character.toChars(code)) else m.value
+        }
+        return out.replace("&amp;", "&")
     }
 
     /** 下载 APK 到 updatesDir（先写 .part 再改名）；onProgress 回调 0..1，未知总长时为 -1 */
