@@ -1,11 +1,14 @@
 package com.yige.tablet.ui.lookbook
 
+import com.yige.tablet.data.db.ItemEntity
+
 /**
  * 环形陈列组件的数据模型。
  *
  * 9 套造型的图片使用原版陈列原型（model-ring-lookbook.html）中的 9 张原始人体图
  * （looks/look-1..9.png 与 thumbs/look-1..9.png），foot 与热点坐标按原版数据对齐到新图；
- * 款名 / 单品名 / 价格 / 尺码统一使用中文。
+ * 款名 / 单品名 / 价格 / 尺码统一使用中文。每件单品通过 itemId 关联衣橱单品，
+ * 由宿主用实时衣橱数据解析（见 LookbookWardrobe.kt），名称与价格以衣橱为准。
  */
 
 data class Hotspot(val x: Float, val y: Float) // 百分比坐标 0..100
@@ -18,6 +21,8 @@ data class LookPiece(
     val kind: String? = null,          // apparel | shoes | accessory
     val image: String? = null,
     val hotspot: Hotspot? = null,
+    val itemId: String? = null,        // 默认关联的衣橱单品 id（回退价格也取自预置数据）
+    val wardrobeItem: ItemEntity? = null, // 宿主解析后填入：非空表示已关联且衣橱里存在
 )
 
 data class Look(
@@ -65,10 +70,10 @@ fun kindLabel(kind: String?): String = when (kind) {
 /** 兼容旧版购物袋里持久化的英文尺码 */
 fun sizeLabel(size: String): String = if (size.equals("One size", ignoreCase = true)) "均码" else size
 
-private fun piece(id: String, name: String, price: Double, kind: String, hx: Float, hy: Float, sizes: List<String>? = null) =
+private fun piece(id: String, itemId: String, name: String, price: Double, kind: String, hx: Float, hy: Float, sizes: List<String>? = null) =
     LookPiece(
         id = id, name = name, price = price, kind = kind, sizes = sizes,
-        image = null, hotspot = Hotspot(hx, hy),
+        image = null, hotspot = Hotspot(hx, hy), itemId = itemId,
     )
 
 val defaultLooks: List<Look> = listOf(
@@ -76,84 +81,84 @@ val defaultLooks: List<Look> = listOf(
         id = "look-1", name = "请勿打扰",
         image = "looks/look-1.png", thumbnail = "thumbs/look-1.png", foot = 0.0406f,
         pieces = listOf(
-            piece("p1", "针织开衫", 132.0, "apparel", 74f, 32f),
-            piece("p2", "吊带背心", 58.0, "apparel", 50f, 41f),
-            piece("p3", "直筒牛仔裤", 168.0, "apparel", 50f, 53f),
-            piece("p4", "复古板鞋", 98.0, "shoes", 50f, 88f),
+            piece("p1", "cardigan", "针织开衫", 132.0, "apparel", 74f, 32f),
+            piece("p2", "camisole", "吊带背心", 58.0, "apparel", 50f, 41f),
+            piece("p3", "jeans", "直筒牛仔裤", 168.0, "apparel", 50f, 53f),
+            piece("p4", "sneaker", "复古板鞋", 98.0, "shoes", 50f, 88f),
         ),
     ),
     Look(
         id = "look-2", name = "随机播放",
         image = "looks/look-2.png", thumbnail = "thumbs/look-2.png", foot = 0.095f,
         pieces = listOf(
-            piece("p1", "宽松卫衣", 148.0, "apparel", 80f, 35f),
-            piece("p2", "工装裤", 128.0, "apparel", 41f, 67f),
-            piece("p3", "复古跑鞋", 118.0, "shoes", 38f, 85f),
+            piece("p1", "hoodie", "宽松卫衣", 148.0, "apparel", 80f, 35f),
+            piece("p2", "cargo", "工装裤", 128.0, "apparel", 41f, 67f),
+            piece("p3", "retro", "复古跑鞋", 118.0, "shoes", 38f, 85f),
         ),
     ),
     Look(
         id = "look-3", name = "单曲循环",
         image = "looks/look-3.png", thumbnail = "thumbs/look-3.png", foot = 0.0506f,
         pieces = listOf(
-            piece("p1", "真丝吊带", 58.0, "apparel", 80f, 38f),
-            piece("p2", "荷叶边短裙", 96.0, "apparel", 27f, 74f),
-            piece("p3", "厚底运动鞋", 120.0, "shoes", 72f, 91f),
+            piece("p1", "camisole", "真丝吊带", 58.0, "apparel", 80f, 38f),
+            piece("p2", "skirt", "荷叶边短裙", 96.0, "apparel", 27f, 74f),
+            piece("p3", "chunky", "厚底运动鞋", 120.0, "shoes", 72f, 91f),
         ),
     ),
     Look(
         id = "look-4", name = "信号丢失",
         image = "looks/look-4.png", thumbnail = "thumbs/look-4.png", foot = 0.0813f,
         pieces = listOf(
-            piece("p1", "长款风衣", 298.0, "apparel", 72f, 32f),
-            piece("p2", "高领针织衫", 88.0, "apparel", 45f, 36f),
-            piece("p3", "阔腿西裤", 138.0, "apparel", 42f, 62f),
-            piece("p4", "切尔西靴", 158.0, "shoes", 40f, 87f),
+            piece("p1", "trench", "长款风衣", 298.0, "apparel", 72f, 32f),
+            piece("p2", "turtleneck", "高领针织衫", 88.0, "apparel", 45f, 36f),
+            piece("p3", "wide-trousers", "阔腿西裤", 138.0, "apparel", 42f, 62f),
+            piece("p4", "chelsea", "切尔西靴", 158.0, "shoes", 40f, 87f),
         ),
     ),
     Look(
         id = "look-5", name = "离线模式",
         image = "looks/look-5.png", thumbnail = "thumbs/look-5.png", foot = 0.0506f,
         pieces = listOf(
-            piece("p1", "宽松圆领卫衣", 218.0, "apparel", 62f, 32f),
-            piece("p2", "帆布鞋", 48.0, "shoes", 43f, 92f),
-            piece("p3", "直筒牛仔裤", 128.0, "apparel", 45f, 74f),
-            piece("p4", "棒球帽", 38.0, "accessory", 50f, 2f),
+            piece("p1", "crew-hoodie", "宽松圆领卫衣", 218.0, "apparel", 62f, 32f),
+            piece("p2", "canvas-shoes", "帆布鞋", 48.0, "shoes", 43f, 92f),
+            piece("p3", "jeans", "直筒牛仔裤", 168.0, "apparel", 45f, 74f),
+            piece("p4", "cap", "棒球帽", 38.0, "accessory", 50f, 2f),
         ),
     ),
     Look(
         id = "look-6", name = "白噪音",
         image = "looks/look-6.png", thumbnail = "thumbs/look-6.png", foot = 0.0125f,
         pieces = listOf(
-            piece("p1", "宽松衬衫", 118.0, "apparel", 80f, 38f),
-            piece("p2", "百褶短裙", 88.0, "apparel", 72f, 66f),
-            piece("p3", "玛丽珍鞋", 108.0, "shoes", 35f, 83f),
+            piece("p1", "shirt", "宽松衬衫", 118.0, "apparel", 80f, 38f),
+            piece("p2", "pleated-skirt", "百褶短裙", 88.0, "apparel", 72f, 66f),
+            piece("p3", "mary-jane", "玛丽珍鞋", 108.0, "shoes", 35f, 83f),
         ),
     ),
     Look(
         id = "look-7", name = "A 面",
         image = "looks/look-7.png", thumbnail = "thumbs/look-7.png", foot = 0.0919f,
         pieces = listOf(
-            piece("p1", "缎面吊带裙", 248.0, "apparel", 63f, 32f),
-            piece("p2", "粗跟短靴", 98.0, "shoes", 73f, 86f),
+            piece("p1", "slip-dress", "缎面吊带裙", 248.0, "apparel", 63f, 32f),
+            piece("p2", "ankle-boots", "粗跟短靴", 98.0, "shoes", 73f, 86f),
         ),
     ),
     Look(
         id = "look-8", name = "飞行模式",
         image = "looks/look-8.png", thumbnail = "thumbs/look-8.png", foot = 0.0462f,
         pieces = listOf(
-            piece("p1", "短款羽绒服", 268.0, "apparel", 20f, 34f),
-            piece("p2", "抓绒束脚裤", 88.0, "apparel", 37f, 74f),
-            piece("p3", "户外跑鞋", 128.0, "shoes", 56f, 90f),
-            piece("p4", "罗纹针织帽", 48.0, "accessory", 50f, 4f),
+            piece("p1", "down-jacket", "短款羽绒服", 268.0, "apparel", 20f, 34f),
+            piece("p2", "fleece-joggers", "抓绒束脚裤", 88.0, "apparel", 37f, 74f),
+            piece("p3", "trail-shoes", "户外跑鞋", 128.0, "shoes", 56f, 90f),
+            piece("p4", "beanie", "罗纹针织帽", 48.0, "accessory", 50f, 4f),
         ),
     ),
     Look(
         id = "look-9", name = "慢时光",
         image = "looks/look-9.png", thumbnail = "thumbs/look-9.png", foot = 0.0619f,
         pieces = listOf(
-            piece("p1", "长款针织开衫", 108.0, "apparel", 72f, 36f),
-            piece("p2", "休闲家居裤", 78.0, "apparel", 40f, 66f),
-            piece("p3", "居家拖鞋", 58.0, "shoes", 40f, 90f),
+            piece("p1", "long-cardigan", "长款针织开衫", 108.0, "apparel", 72f, 36f),
+            piece("p2", "lounge-pants", "休闲家居裤", 78.0, "apparel", 40f, 66f),
+            piece("p3", "slippers", "居家拖鞋", 58.0, "shoes", 40f, 90f),
         ),
     ),
 )

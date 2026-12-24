@@ -46,6 +46,8 @@ data class LookbookOptions(
     val onAddFigure: () -> Unit = {},
     /** 请求删除某个人物（宿主负责持久化与清理文件） */
     val onDeleteFigure: (Look, Int) -> Unit = { _, _ -> },
+    /** 请求为陈列单品重新选择关联的衣橱单品（宿主弹出衣橱选择器） */
+    val onLinkPiece: (Look, LookPiece) -> Unit = { _, _ -> },
 )
 
 /**
@@ -171,6 +173,18 @@ class LookbookController(initialActive: Int = 0) {
 
     internal fun restoreCart(entries: List<CartEntry>) {
         cart = entries
+    }
+
+    /** 衣橱里名称 / 价格调整后，刷新购物袋里已有条目的名称与单价（按 lookId + pieceId 匹配） */
+    fun syncCart(looks: List<Look>) {
+        if (cart.isEmpty()) return
+        val byKey = looks.flatMap { look -> look.pieces.map { (look.id to it.id) to it } }.toMap()
+        val updated = cart.map { entry ->
+            val piece = byKey[entry.lookId to entry.pieceId] ?: return@map entry
+            if (piece.name == entry.pieceName && piece.price == entry.price) entry
+            else entry.copy(pieceName = piece.name, price = piece.price)
+        }
+        if (updated != cart) cart = updated
     }
 }
 

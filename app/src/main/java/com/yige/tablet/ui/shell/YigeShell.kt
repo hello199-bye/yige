@@ -119,10 +119,13 @@ import com.yige.tablet.ui.lookbook.CutoutProcessingDialog
 import com.yige.tablet.ui.lookbook.CutoutUiState
 import com.yige.tablet.ui.lookbook.Look
 import com.yige.tablet.ui.lookbook.LookbookController
+import com.yige.tablet.ui.lookbook.LookbookLinkSheet
 import com.yige.tablet.ui.lookbook.LookbookOptions
 import com.yige.tablet.ui.lookbook.MAX_LOOKS
 import com.yige.tablet.ui.lookbook.ModelRingLookbook
 import com.yige.tablet.ui.lookbook.defaultLooks
+import com.yige.tablet.ui.lookbook.pieceKey
+import com.yige.tablet.ui.lookbook.resolveLooks
 import com.yige.tablet.ui.theme.ButtonShape
 import com.yige.tablet.ui.theme.Card
 import com.yige.tablet.ui.theme.CardShape
@@ -173,6 +176,8 @@ fun YigeShell(container: AppContainer) {
     var profileOpen by remember { mutableStateOf(false) }
     var pendingAvatarName by remember { mutableStateOf<String?>(null) }
     var sheetItem by remember { mutableStateOf<ItemEntity?>(null) }
+    /** 陈列单品关联衣橱选择器目标：lookId to pieceId */
+    var linkTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var searchFocusRequest by remember { mutableIntStateOf(0) }
     var pendingFitItemIds by remember { mutableStateOf<List<String>>(emptyList()) }
     val lookbookController = remember { LookbookController() }
@@ -294,7 +299,7 @@ fun YigeShell(container: AppContainer) {
     val outfits by container.outfitRepository.observeOutfits().collectAsState(initial = emptyList())
     val items by container.itemRepository.observeItems().collectAsState(initial = emptyList())
     val addedLookIds = remember(settings.addedLooks) { settings.addedLooks.map { it.id }.toSet() }
-    val lookbookLooks = remember(settings.customLookIds, settings.deletedLookIds, settings.addedLooks, lookImageRevision) {
+    val lookbookLooks = remember(settings.customLookIds, settings.deletedLookIds, settings.addedLooks, settings.pieceLinks, items, lookImageRevision) {
         val defaults = defaultLooks
             .filter { it.id !in settings.deletedLookIds }
             .map { look ->
@@ -320,7 +325,8 @@ fun YigeShell(container: AppContainer) {
                 thumbnail = LookFigureStore.fileUri(if (thumb.exists()) thumb else full),
             )
         }
-        (defaults + added).take(MAX_LOOKS)
+        // 陈列单品按关联的衣橱单品实时解析：名称 / 价格 / 尺码档位随衣橱变化
+        resolveLooks((defaults + added).take(MAX_LOOKS), items, settings.pieceLinks)
     }
     // 新增人物保存后，环形陈列自动聚焦到新人物
     LaunchedEffect(lookbookLooks) {
@@ -422,11 +428,12 @@ fun YigeShell(container: AppContainer) {
     }
 
     BackHandler(
-        enabled = sheetItem != null || lookbookController.detail != null ||
+        enabled = sheetItem != null || linkTarget != null || lookbookController.detail != null ||
             lookbookController.panel || lookbookController.cartOpen || settingsOpen || profileOpen,
     ) {
         when {
             sheetItem != null -> sheetItem = null
+            linkTarget != null -> linkTarget = null
             profileOpen -> dismissProfile()
             settingsOpen -> settingsOpen = false
             lookbookController.detail != null -> lookbookController.closeDetail()
@@ -483,6 +490,7 @@ fun YigeShell(container: AppContainer) {
                                 },
                                 sharedImport = sharedPending,
                                 onSharedImportConsumed = { SharedImportBus.consume() },
+                                currency = settings.currency,
                             )
                         }
                         YigeView.FIT -> InsetContent {
@@ -564,6 +572,7 @@ fun YigeShell(container: AppContainer) {
                                         else "购物袋 ${cart.size} 件 · ${Formats.price(settings.currency, cart.sumOf { it.price })}"
                                     )
                                 },
+                                onLinkPiece = { look, piece -> linkTarget = look.id to piece.id },
                             ),
                             state = lookbookController,
                         )
@@ -600,7 +609,34 @@ fun YigeShell(container: AppContainer) {
             item = item,
             lastWornDate = outfits.firstOrNull()?.outfit?.date?.let(Formats::ymd) ?: "—",
             onDismiss = { sheetItem = null },
+            currency = settings.currency,
         )
+    }
+
+    linkTarget?.let { target ->
+        val look = lookbookLooks.firstOrNull { it.id == target.first }
+        val piece = look?.pieces?.firstOrNull { it.id == target.second }
+        if (look != null && piece != null) {
+            val key = pieceKey(look.id, piece.id)
+            LookbookLinkSheet(
+                look = look,
+                piece = piece,
+                items = items,
+                currency = settings.currency,
+                hasOverride = settings.pieceLinks.containsKey(key),
+                onPick = { item ->
+                    linkTarget = null
+                    scope.launch { container.settingsStore.setPieceLink(key, item.id) }
+                    toastHost.show("已关联「${item.nameZh}」")
+                },
+                onReset = {
+                    linkTarget = null
+                    scope.launch { container.settingsStore.clearPieceLink(key) }
+                    toastHost.show("已恢复默认关联")
+                },
+                onDismiss = { linkTarget = null },
+            )
+        }
     }
 
     if (settingsOpen) {

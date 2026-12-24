@@ -25,6 +25,16 @@ private fun parseAddedLooks(raw: String?): List<ExtraLook> =
 private fun parseIdSet(raw: String?): Set<String> =
     raw?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
 
+/** 陈列单品 → 衣橱单品的手动关联（key = lookId/pieceId） */
+internal fun parsePieceLinks(raw: String?): Map<String, String> =
+    raw?.split(',')?.mapNotNull { entry ->
+        val sep = entry.indexOf('=')
+        if (sep <= 0 || sep >= entry.lastIndex) null else entry.substring(0, sep) to entry.substring(sep + 1)
+    }?.toMap() ?: emptyMap()
+
+internal fun encodePieceLinks(links: Map<String, String>): String =
+    links.entries.joinToString(",") { e -> "${e.key}=${e.value}" }
+
 data class YigeSettings(
     val autoplay: Boolean = true,
     val reduceMotion: Boolean = false,
@@ -38,6 +48,8 @@ data class YigeSettings(
     val deletedLookIds: Set<String> = emptySet(),
     /** 陈列页自建人物列表（按添加顺序追加到环末尾） */
     val addedLooks: List<ExtraLook> = emptyList(),
+    /** 陈列单品手动关联的衣橱单品：key = lookId/pieceId，value = 衣橱单品 id */
+    val pieceLinks: Map<String, String> = emptyMap(),
     /** 半身照 AI 补全全身：local = 本机模板离线补全；openai / deepseek / custom = 外部 AI */
     val aiProvider: String = "local",
     val aiApiKey: String = "",
@@ -61,6 +73,7 @@ class SettingsStore(private val context: Context) {
         val customLookIds = stringPreferencesKey("customLookIds")
         val deletedLookIds = stringPreferencesKey("deletedLookIds")
         val addedLooks = stringPreferencesKey("addedLooks")
+        val pieceLinks = stringPreferencesKey("pieceLinks")
         val aiProvider = stringPreferencesKey("aiProvider")
         val aiApiKey = stringPreferencesKey("aiApiKey")
         val aiBaseUrl = stringPreferencesKey("aiBaseUrl")
@@ -80,6 +93,7 @@ class SettingsStore(private val context: Context) {
             customLookIds = parseIdSet(p[Keys.customLookIds]),
             deletedLookIds = parseIdSet(p[Keys.deletedLookIds]),
             addedLooks = parseAddedLooks(p[Keys.addedLooks]),
+            pieceLinks = parsePieceLinks(p[Keys.pieceLinks]),
             aiProvider = p[Keys.aiProvider] ?: "local",
             aiApiKey = p[Keys.aiApiKey] ?: "",
             aiBaseUrl = p[Keys.aiBaseUrl] ?: "",
@@ -125,6 +139,16 @@ class SettingsStore(private val context: Context) {
     suspend fun removeAddedLook(id: String) = context.settingsDataStore.edit {
         val cur = parseAddedLooks(it[Keys.addedLooks])
         it[Keys.addedLooks] = cur.filter { l -> l.id != id }.joinToString(",") { l -> "${l.id}|${l.name}" }
+    }
+
+    suspend fun setPieceLink(key: String, itemId: String) = context.settingsDataStore.edit {
+        val cur = parsePieceLinks(it[Keys.pieceLinks]) + (key to itemId)
+        it[Keys.pieceLinks] = encodePieceLinks(cur)
+    }
+
+    suspend fun clearPieceLink(key: String) = context.settingsDataStore.edit {
+        val cur = parsePieceLinks(it[Keys.pieceLinks]) - key
+        it[Keys.pieceLinks] = encodePieceLinks(cur)
     }
 
     suspend fun setAiConfig(provider: String, apiKey: String, baseUrl: String, model: String) =

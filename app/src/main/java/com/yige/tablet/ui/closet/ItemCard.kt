@@ -37,6 +37,7 @@ import com.yige.tablet.data.db.ItemEntity
 import com.yige.tablet.ui.components.GarmentImage
 import com.yige.tablet.ui.components.YigeIcon
 import com.yige.tablet.ui.icons.YigeIcons
+import com.yige.tablet.ui.theme.ButtonShape
 import com.yige.tablet.ui.theme.CardShape
 import com.yige.tablet.ui.theme.DangerText
 import com.yige.tablet.ui.theme.Dimens
@@ -45,17 +46,20 @@ import com.yige.tablet.ui.theme.Ink
 import com.yige.tablet.ui.theme.Ink3
 import com.yige.tablet.ui.theme.InnerShape
 import com.yige.tablet.ui.theme.MenuShape
+import com.yige.tablet.ui.theme.NumberStyle
 import com.yige.tablet.ui.theme.YigeSans
+import com.yige.tablet.util.Formats
 
 val closetCategoryZh = mapOf(
     "tops" to "上衣",
     "outerwear" to "外套",
     "bottoms" to "下装",
+    "dress" to "连衣裙",
     "shoes" to "鞋履",
     "accessory" to "包配",
 )
 
-/** 衣橱卡片：纯白、圆角 14、内边距 12；图片区 1:1 浅灰；名称 + 品类两行 */
+/** 衣橱卡片：纯白、圆角 14、内边距 12；图片区 1:1 浅灰（左上角价格角标）+ 名称 + 品类两行 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ItemCard(
@@ -66,6 +70,7 @@ fun ItemCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    currency: String = "¥",
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Box(modifier) {
@@ -90,6 +95,21 @@ fun ItemCard(
                 contentAlignment = Alignment.Center,
             ) {
                 GarmentImage(item, Modifier.fillMaxSize(), vectorSize = 96.dp)
+                if (item.price > 0) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                            .clip(ButtonShape)
+                            .background(Color.White.copy(alpha = 0.92f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            Formats.price(currency, item.price),
+                            style = NumberStyle.copy(fontSize = 12.sp, lineHeight = 15.sp, color = Ink),
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(10.dp))
             Text(

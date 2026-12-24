@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yige.tablet.ui.components.FloatingCapsule
+import com.yige.tablet.ui.components.GarmentImage
 import com.yige.tablet.ui.components.GroupContainer
 import com.yige.tablet.ui.components.Hairline
 import com.yige.tablet.ui.components.PageDots
@@ -87,10 +88,15 @@ internal fun LookbookBottomBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(20.dp).clip(CircleShape).background(PageBg), contentAlignment = Alignment.Center) {
-                        YigeIcon(
-                            com.yige.tablet.ui.components.GarmentVectors.byKey(garmentKey),
-                            size = 16.dp, tint = null,
-                        )
+                        val linked = piece.wardrobeItem
+                        if (linked != null) {
+                            GarmentImage(linked, Modifier.fillMaxSize().padding(2.dp), vectorSize = 16.dp)
+                        } else {
+                            YigeIcon(
+                                com.yige.tablet.ui.components.GarmentVectors.byKey(garmentKey),
+                                size = 16.dp, tint = null,
+                            )
+                        }
                     }
                     Spacer(Modifier.width(6.dp))
                     Text(piece.name, style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, fontWeight = FontWeight.W500, color = Ink))

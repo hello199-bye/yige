@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +54,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -84,12 +87,14 @@ import com.yige.tablet.ui.theme.Ink3
 import com.yige.tablet.ui.theme.Ink4
 import com.yige.tablet.ui.theme.InnerShape
 import com.yige.tablet.ui.theme.YigeSans
+import com.yige.tablet.util.Formats
 import com.yige.tablet.util.ToastHost
 
 private val chips = listOf(
     null to "全部",
     "tops" to "上衣",
     "outerwear" to "外套",
+    "dress" to "连衣裙",
     "bottoms" to "下装",
     "shoes" to "鞋履",
     "accessory" to "包配",
@@ -116,6 +121,7 @@ private val FieldLabelStyle = TextStyle(fontFamily = YigeSans, fontSize = 12.sp,
 private fun fallbackImageKey(category: String): String = when (category) {
     "tops" -> "camisole"
     "outerwear" -> "cardigan"
+    "dress" -> "dress"
     "bottoms" -> "jeans"
     "shoes" -> "sneaker"
     else -> "bag"
@@ -130,6 +136,7 @@ fun ClosetScreen(
     onGoToFit: (List<String>) -> Unit,
     sharedImport: SharedImport? = null,
     onSharedImportConsumed: () -> Unit = {},
+    currency: String = "¥",
 ) {
     val vm: ClosetViewModel = viewModel(factory = ClosetViewModel.factory(container))
     val items by vm.items.collectAsState()
@@ -251,6 +258,7 @@ fun ClosetScreen(
                             vm.deleteItem(item.id)
                             toastHost.show("已删除「${item.nameZh}」")
                         },
+                        currency = currency,
                     )
                 }
             }
@@ -308,13 +316,14 @@ fun ClosetScreen(
     if (dialogOpen) {
         ItemEditorDialog(
             item = editingItem,
+            currency = currency,
             pendingImageName = vm.pendingImageName,
             importing = vm.importingImage,
             prefill = if (editingItem == null) vm.sharePrefill else null,
             hint = vm.shareHint,
             onPickImage = { picker.launch("image/*") },
             onDismiss = closeDialog,
-            onConfirm = { inputName, category, colorName, swatchHex ->
+            onConfirm = { inputName, category, colorName, swatchHex, price ->
                 val current = editingItem
                 if (current == null) {
                     val imageName = vm.pendingImageName
@@ -336,6 +345,7 @@ fun ClosetScreen(
                                 timesWorn = 1,
                                 createdAt = System.currentTimeMillis(),
                                 imagePath = imageName,
+                                price = price,
                             )
                         )
                         closeDialog()
@@ -352,6 +362,7 @@ fun ClosetScreen(
                         colorName = colorName,
                         swatchHex = swatchHex,
                         imagePath = newImage ?: oldImage,
+                        price = price,
                     )
                     vm.commitPendingImage()
                     vm.updateItem(
@@ -493,20 +504,22 @@ private fun LinkImportDialog(
     }
 }
 
-/** 添加 / 编辑单品弹层：照片预览（可更换）、名称、品类、主色 */
+/** 添加 / 编辑单品弹层：照片预览（可更换）、名称、价格、品类、主色 */
 @Composable
 private fun ItemEditorDialog(
     item: ItemEntity?,
+    currency: String,
     pendingImageName: String?,
     importing: Boolean,
     prefill: SharePrefill?,
     hint: String?,
     onPickImage: () -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, category: String, colorName: String, swatchHex: Long) -> Unit,
+    onConfirm: (name: String, category: String, colorName: String, swatchHex: Long, price: Double) -> Unit,
 ) {
     val context = LocalContext.current
     var name by remember(item) { mutableStateOf(item?.nameZh ?: "") }
+    var priceText by remember(item) { mutableStateOf(Formats.priceInput(item?.price ?: 0.0)) }
     var category by remember(item) { mutableStateOf(item?.category ?: "tops") }
     var colorName by remember(item) {
         mutableStateOf(item?.colorName?.takeIf { c -> colorSwatches.any { it.first == c } } ?: DEFAULT_COLOR)
@@ -525,7 +538,9 @@ private fun ItemEditorDialog(
         onDismiss = onDismiss,
         confirmLabel = if (item == null) "添加" else "保存",
         cancelLabel = "取消",
-        onConfirm = { onConfirm(name, category, colorName, colorSwatches.first { it.first == colorName }.second) },
+        onConfirm = {
+            onConfirm(name, category, colorName, colorSwatches.first { it.first == colorName }.second, Formats.parsePrice(priceText))
+        },
     ) {
         // 照片预览
         val previewFile = GarmentImageStore.existing(context, pendingImageName ?: item?.imagePath)
@@ -595,6 +610,37 @@ private fun ItemEditorDialog(
                         )
                     }
                     inner()
+                }
+            },
+        )
+        Spacer(Modifier.height(12.dp))
+
+        Text("价格", style = FieldLabelStyle)
+        Spacer(Modifier.height(6.dp))
+        BasicTextField(
+            value = priceText,
+            onValueChange = { raw ->
+                val cleaned = raw.filter { it.isDigit() || it == '.' }.take(10)
+                if (Regex("^\\d{0,7}(\\.\\d{0,2})?$").matches(cleaned)) priceText = cleaned
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            textStyle = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink),
+            cursorBrush = SolidColor(Ink),
+            modifier = Modifier.fillMaxWidth(),
+            decorationBox = { inner ->
+                Row(
+                    Modifier.fillMaxWidth().height(40.dp).clip(FieldShape).background(FillGray).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(currency, style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink2))
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (priceText.isEmpty()) {
+                            Text("选填，如 132", style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink3))
+                        }
+                        inner()
+                    }
                 }
             },
         )

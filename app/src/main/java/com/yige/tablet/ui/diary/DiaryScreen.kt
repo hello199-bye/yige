@@ -84,6 +84,7 @@ private val categoryZh = mapOf(
     "tops" to "上衣",
     "outerwear" to "外套",
     "bottoms" to "下装",
+    "dress" to "连衣裙",
     "shoes" to "鞋履",
     "accessory" to "包配",
 )

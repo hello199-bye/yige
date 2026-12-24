@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [ItemEntity::class, OutfitEntity::class, OutfitItemEntity::class, FigureEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -41,9 +41,31 @@ abstract class YigeDatabase : RoomDatabase() {
             }
         }
 
+        /** v4：items 增加价格列；回填预置单品价格并补上环形陈列用到的 18 件衣橱单品 */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE items ADD COLUMN price REAL NOT NULL DEFAULT 0")
+                val now = System.currentTimeMillis()
+                Seed.items.forEach { s ->
+                    db.execSQL("UPDATE items SET price = ? WHERE id = ? AND price = 0", arrayOf<Any?>(s.price, s.id))
+                }
+                Seed.lookbookExtras.forEachIndexed { index, s ->
+                    db.execSQL(
+                        "INSERT OR IGNORE INTO items " +
+                            "(id, nameZh, nameEn, category, colorName, swatchHex, imageKey, timesWorn, createdAt, imagePath, price) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
+                        arrayOf<Any?>(
+                            s.id, s.nameZh, s.nameEn, s.category, s.colorName, s.hex, s.imageKey,
+                            Seed.timesWorn(s.id), now + Seed.baseItems.size + index, s.price,
+                        ),
+                    )
+                }
+            }
+        }
+
         fun build(context: Context): YigeDatabase =
             Room.databaseBuilder(context, YigeDatabase::class.java, "yige.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .fallbackToDestructiveMigration()
                 .build()
     }

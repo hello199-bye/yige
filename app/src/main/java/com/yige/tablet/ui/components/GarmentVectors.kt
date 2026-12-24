@@ -9,9 +9,8 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
 /**
- * 11 件单品插画（原型的 GARMENT_SVG 转 ImageVector，viewBox 0 0 100 100）。
+ * 18 件单品插画（原型的 GARMENT_SVG 转 ImageVector，viewBox 0 0 100 100）。
  * 描边统一 rgba(60,55,48,.22) 1.2；填色为单品自身色系。
- * 若拿到原始 GARMENT_SVG 路径，直接替换对应 path 即可。
  */
 object GarmentVectors {
 
@@ -136,6 +135,74 @@ object GarmentVectors {
         )
     }
 
+    val trench: ImageVector by lazy {
+        garment(
+            "trench", 0xFFF3ECDD,
+            "M34 12 L44 22 L50 18 L56 22 L66 12 L78 24 L74 36 L72 88 L28 88 L26 36 L22 24 Z",
+            "M28 52 L72 52",
+            "M50 18 L46 42",
+            "M50 18 L54 42",
+        )
+    }
+
+    val sweater: ImageVector by lazy {
+        garment(
+            "sweater", 0xFFF1EFE8,
+            "M34 20 L42 24 L58 24 L66 20 L80 32 L74 44 L70 86 L30 86 L26 44 L20 32 Z",
+            "M40 20 L60 20",
+            "M40 28 L60 28",
+            "M30 78 L70 78",
+        )
+    }
+
+    val trousers: ImageVector by lazy {
+        garment(
+            "trousers", 0xFFE9E9E6,
+            "M30 12 L70 12 L78 88 L54 88 L50 40 L46 88 L22 88 Z",
+            "M50 12 L50 30",
+            "M36 22 L64 22",
+        )
+    }
+
+    val boots: ImageVector by lazy {
+        garment(
+            "boots", 0xFFE6E4E1,
+            "M36 14 L60 14 L62 56 L76 62 Q86 64 84 74 L84 82 L34 82 L34 56 Z",
+            "M34 74 L84 74",
+            "M36 26 L60 26",
+        )
+    }
+
+    val dress: ImageVector by lazy {
+        garment(
+            "dress", 0xFFEFE8DE,
+            "M38 16 L44 26 L50 22 L56 26 L62 16 L64 26 L78 86 L22 86 L36 26 Z",
+            "M36 46 L64 46",
+            "M44 46 L40 86",
+            "M56 46 L60 86",
+        )
+    }
+
+    val shirt: ImageVector by lazy {
+        garment(
+            "shirt", 0xFFE6EDF5,
+            "M34 16 L44 24 L50 22 L56 24 L66 16 L76 28 L70 38 L70 86 L30 86 L30 38 L24 28 Z",
+            "M50 22 L50 86",
+            "M44 24 L50 32 L56 24",
+        )
+    }
+
+    val beanie: ImageVector by lazy {
+        garment(
+            "beanie", 0xFFE3E5D5,
+            "M26 62 Q26 26 50 26 Q74 26 74 62 L74 70 L26 70 Z",
+            "M26 62 L74 62",
+            "M26 70 L74 70",
+            "M26 78 Q50 84 74 78",
+            "M50 26 L50 70",
+        )
+    }
+
     fun byKey(key: String): ImageVector = when (key) {
         "cardigan" -> cardigan
         "camisole" -> camisole
@@ -148,6 +215,13 @@ object GarmentVectors {
         "cargo" -> cargo
         "cap" -> cap
         "retro" -> retro
+        "trench" -> trench
+        "sweater" -> sweater
+        "trousers" -> trousers
+        "boots" -> boots
+        "dress" -> dress
+        "shirt" -> shirt
+        "beanie" -> beanie
         else -> cardigan
     }
 }

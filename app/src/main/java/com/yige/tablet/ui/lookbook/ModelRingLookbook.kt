@@ -263,8 +263,15 @@ fun ModelRingLookbook(
         }
 
         // ---- 购物袋回调（跳过初次组合，避免进入视图即误报） ----
+        var cartSynced by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
+            state.syncCart(options.looks)
             snapshotFlow { state.cart }.drop(1).collect { options.onCartChange(it) }
+        }
+        // 衣橱名称 / 价格变化后静默刷新购物袋里的名称与单价（首次由上面的 effect 同步，不弹提示）
+        LaunchedEffect(options.looks) {
+            if (cartSynced) state.syncCart(options.looks)
+            cartSynced = true
         }
 
         // ---- 键盘 ----

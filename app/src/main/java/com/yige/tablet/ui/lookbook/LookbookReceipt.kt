@@ -32,10 +32,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.yige.tablet.ui.components.GarmentImage
 import com.yige.tablet.ui.components.GarmentVectors
 import com.yige.tablet.ui.components.GroupContainer
 import com.yige.tablet.ui.components.Hairline
@@ -128,22 +130,47 @@ internal fun LookbookDetailPanel(
                         val already = inBag(piece)
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                // 48dp 圆角单品缩略图（与底栏胶囊同一套矢量单品插画）
-                                Box(
-                                    Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(FillGray),
-                                    contentAlignment = Alignment.Center,
+                                // 缩略图 + 名称：点击可重新选择关联的衣橱单品（名称 / 价格随衣橱同步）
+                                val linked = piece.wardrobeItem
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { options.onLinkPiece(look, piece) }
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    YigeIcon(
-                                        GarmentVectors.byKey(look.id.hashCode().let { h -> defaultGarmentKeys[((h * 3 + index) % defaultGarmentKeys.size + defaultGarmentKeys.size) % defaultGarmentKeys.size] }),
-                                        size = 34.dp,
-                                        tint = null,
-                                    )
+                                    Box(
+                                        Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(FillGray),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (linked != null) {
+                                            GarmentImage(linked, Modifier.fillMaxSize().padding(4.dp), vectorSize = 34.dp)
+                                        } else {
+                                            YigeIcon(
+                                                GarmentVectors.byKey(look.id.hashCode().let { h -> defaultGarmentKeys[((h * 3 + index) % defaultGarmentKeys.size + defaultGarmentKeys.size) % defaultGarmentKeys.size] }),
+                                                size = 34.dp,
+                                                tint = null,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            piece.name,
+                                            style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.W500, color = Ink),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "${kindLabel(piece.kind)} · ${if (linked != null) "衣橱单品" else "未关联衣橱"} ›",
+                                            style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, color = Ink3),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(piece.name, style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.W500, color = Ink))
-                                    Text(kindLabel(piece.kind), style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, color = Ink3))
-                                }
+                                Spacer(Modifier.width(8.dp))
                                 Text(Formats.price(currency, piece.price), style = NumberStyle.copy(fontSize = 14.sp, color = Ink))
                                 Spacer(Modifier.width(10.dp))
                                 val label = when {

@@ -83,7 +83,8 @@ interface OutfitDao {
                oi.position AS position,
                i.id AS itemId, i.nameZh AS nameZh, i.nameEn AS nameEn, i.category AS category,
                i.colorName AS colorName, i.swatchHex AS swatchHex, i.imageKey AS imageKey,
-               i.timesWorn AS timesWorn, i.createdAt AS itemCreatedAt, i.imagePath AS imagePath
+               i.timesWorn AS timesWorn, i.createdAt AS itemCreatedAt, i.imagePath AS imagePath,
+               i.price AS price
         FROM outfit_items oi
         JOIN items i ON i.id = oi.itemId
         JOIN outfits o ON o.id = oi.outfitId

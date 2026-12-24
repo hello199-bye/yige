@@ -21,11 +21,13 @@ import com.yige.tablet.ui.theme.FillGray2
 import com.yige.tablet.ui.theme.Ink
 import com.yige.tablet.ui.theme.InnerShape
 import com.yige.tablet.ui.theme.YigeSans
+import com.yige.tablet.util.Formats
 
 private val categoryZhGlobal = mapOf(
     "tops" to "上衣",
     "outerwear" to "外套",
     "bottoms" to "下装",
+    "dress" to "连衣裙",
     "shoes" to "鞋履",
     "accessory" to "包配",
 )
@@ -39,6 +41,7 @@ fun ItemDetailSheet(
     item: ItemEntity,
     lastWornDate: String,
     onDismiss: () -> Unit,
+    currency: String = "¥",
 ) {
     IosModalSheet(title = "单品详情", onDismiss = onDismiss, confirmLabel = "完成", onConfirm = onDismiss) {
         // 图片区
@@ -60,6 +63,8 @@ fun ItemDetailSheet(
         Spacer(Modifier.height(14.dp))
         GroupContainer(Modifier.fillMaxWidth()) {
             ListRow("品类", value = categoryZhGlobal[item.category] ?: item.category)
+            Hairline()
+            ListRow("价格", value = if (item.price > 0) Formats.price(currency, item.price) else "未设置")
             Hairline()
             ListRow("主色", value = item.colorName)
             Hairline()

@@ -97,4 +97,27 @@ class LookbookControllerTest {
         assertNull(c.detail)
         assertTrue(c.snapSeq == snap + 1)
     }
+
+    @Test
+    fun syncCart_refreshesNameAndPriceFromResolvedLooks() {
+        val c = LookbookController()
+        c.restoreCart(
+            listOf(
+                CartEntry("look-1", "请勿打扰", "p1", "针织开衫", 132.0, "M"),
+                CartEntry("look-1", "请勿打扰", "p2", "吊带背心", 58.0, "S"),
+                CartEntry("look-9", "慢时光", "p1", "长款针织开衫", 108.0, "M"),
+            ),
+        )
+        val look1 = defaultLooks.first().let { look ->
+            look.copy(pieces = look.pieces.map { if (it.id == "p1") it.copy(name = "米白短款针织开衫", price = 150.0) else it })
+        }
+        c.syncCart(listOf(look1))
+        assertEquals("米白短款针织开衫", c.cart[0].pieceName)
+        assertEquals(150.0, c.cart[0].price, 0.0)
+        assertEquals("吊带背心", c.cart[1].pieceName)
+        assertEquals(58.0, c.cart[1].price, 0.0)
+        // 列表里已没有的造型（look-9）保留原条目
+        assertEquals("长款针织开衫", c.cart[2].pieceName)
+        assertEquals(108.0, c.cart[2].price, 0.0)
+    }
 }
