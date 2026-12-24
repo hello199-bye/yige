@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import com.yige.tablet.ui.theme.Card
 import com.yige.tablet.ui.theme.Ink
 import com.yige.tablet.ui.theme.Ink3
 import com.yige.tablet.ui.theme.YigeSans
@@ -165,7 +166,7 @@ internal fun LookbookRingLayer(
                             alpha = a,
                         )
                         drawRoundRect(
-                            color = Color.White,
+                            color = Card,
                             topLeft = Offset(c.x, c.y),
                             size = Size(c.w, c.h),
                             cornerRadius = radius,

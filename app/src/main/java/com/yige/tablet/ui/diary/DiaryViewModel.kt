@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yige.tablet.AppContainer
 import com.yige.tablet.data.db.FigureEntity
+import com.yige.tablet.data.prefs.encodeDiaryFilter
 import com.yige.tablet.data.repo.OutfitWithItems
 import com.yige.tablet.util.normalizeSeason
 import com.yige.tablet.util.seasonLabel
@@ -19,8 +20,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
 import kotlin.math.ceil
 import kotlin.random.Random
 
@@ -71,6 +75,45 @@ internal fun diaryExportText(outfits: List<OutfitWithItems>): String =
             if (names.isEmpty()) head else "$head：$names"
         }
 
+/** 某个季节的穿搭汇总 */
+data class SeasonStat(val key: String, val label: String, val outfits: Int, val items: Int)
+
+/** 某个月的穿搭汇总 */
+data class MonthStat(val year: Int, val month: Int, val label: String, val outfits: Int, val items: Int)
+
+/** 日记统计：本月 / 累计 / 按季节 / 近 N 个月 */
+data class DiaryStats(
+    val monthOutfits: Int,
+    val monthItems: Int,
+    val totalOutfits: Int,
+    val totalItems: Int,
+    val seasons: List<SeasonStat>,
+    val months: List<MonthStat>,
+)
+
+/** 汇总统计（纯函数，便于单测）：季节按春→夏→秋→冬固定顺序，月份为截至 today 的最近 months 个月（旧→新） */
+internal fun diaryStats(outfits: List<OutfitWithItems>, today: LocalDate = LocalDate.now(), months: Int = 6): DiaryStats {
+    val current = YearMonth.from(today)
+    val seasonKeys = listOf("SPRING", "SUMMER", "AUTUMN", "WINTER")
+    val seasons = seasonKeys.map { key ->
+        val list = outfits.filter { normalizeSeason(it.outfit.season) == key }
+        SeasonStat(key = key, label = seasonLabel(key), outfits = list.size, items = list.sumOf { it.items.size })
+    }
+    val monthStats = (months - 1 downTo 0).map { back ->
+        val target = current.minusMonths(back.toLong())
+        val list = outfits.filter { YearMonth.from(it.outfit.date) == target }
+        MonthStat(year = target.year, month = target.monthValue, label = "${target.monthValue}月", outfits = list.size, items = list.sumOf { it.items.size })
+    }
+    return DiaryStats(
+        monthOutfits = outfits.count { YearMonth.from(it.outfit.date) == current },
+        monthItems = outfits.filter { YearMonth.from(it.outfit.date) == current }.sumOf { it.items.size },
+        totalOutfits = outfits.size,
+        totalItems = outfits.sumOf { it.items.size },
+        seasons = seasons,
+        months = monthStats,
+    )
+}
+
 class DiaryViewModel(private val container: AppContainer) : ViewModel() {
 
     val outfits: StateFlow<List<OutfitWithItems>> = container.outfitRepository.observeOutfits()
@@ -106,19 +149,39 @@ class DiaryViewModel(private val container: AppContainer) : ViewModel() {
 
     private var generateJob: Job? = null
 
+    init {
+        // 恢复上次的筛选（季节 / 360° 形象 / 日期排序）
+        viewModelScope.launch {
+            val stored = container.settingsStore.settings.first().diaryFilter ?: return@launch
+            val figure = runCatching { DiaryFigureFilter.valueOf(stored.figure) }.getOrDefault(DiaryFigureFilter.ALL)
+            seasonFilter = stored.season
+            figureFilter = figure
+            oldestFirst = stored.oldestFirst
+            filterFlow.value = DiaryFilter(season = stored.season, figure = figure, oldestFirst = stored.oldestFirst)
+        }
+    }
+
+    private fun persistFilter() {
+        val json = encodeDiaryFilter(seasonFilter, figureFilter.name, oldestFirst)
+        viewModelScope.launch { container.settingsStore.setDiaryFilter(json) }
+    }
+
     fun selectSeasonFilter(value: String?) {
         seasonFilter = value
         filterFlow.value = filterFlow.value.copy(season = value)
+        persistFilter()
     }
 
     fun selectFigureFilter(value: DiaryFigureFilter) {
         figureFilter = value
         filterFlow.value = filterFlow.value.copy(figure = value)
+        persistFilter()
     }
 
     fun selectOldestFirst(value: Boolean) {
         oldestFirst = value
         filterFlow.value = filterFlow.value.copy(oldestFirst = value)
+        persistFilter()
     }
 
     fun resetFilter() {
@@ -126,6 +189,7 @@ class DiaryViewModel(private val container: AppContainer) : ViewModel() {
         figureFilter = DiaryFigureFilter.ALL
         oldestFirst = false
         filterFlow.value = DiaryFilter()
+        persistFilter()
     }
 
     fun generated(outfitId: String): Boolean =

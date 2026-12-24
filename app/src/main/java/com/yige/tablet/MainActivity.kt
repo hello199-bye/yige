@@ -1,5 +1,6 @@
 package com.yige.tablet
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -7,8 +8,16 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import com.yige.tablet.data.closet.SharedImport
 import com.yige.tablet.data.closet.SharedImportBus
+import com.yige.tablet.data.prefs.YigeSettings
+import com.yige.tablet.data.prefs.resolveDark
 import com.yige.tablet.ui.shell.YigeShell
 import com.yige.tablet.ui.theme.YigeTheme
 
@@ -19,7 +28,17 @@ class MainActivity : ComponentActivity() {
         handleShareIntent(intent)
         val container = (application as YigeApp).container
         setContent {
-            YigeTheme {
+            val settings by container.settingsStore.settings.collectAsState(initial = YigeSettings())
+            val dark = resolveDark(settings.themeMode, isSystemInDarkTheme())
+            val view = LocalView.current
+            SideEffect {
+                val window = (view.context as? Activity)?.window ?: return@SideEffect
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            YigeTheme(darkTheme = dark, fontScale = settings.fontScale.scale) {
                 YigeShell(container = container)
             }
         }

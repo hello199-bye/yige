@@ -13,12 +13,15 @@ import com.yige.tablet.data.closet.GarmentImageStore
 import com.yige.tablet.data.closet.SharePrefill
 import com.yige.tablet.data.closet.SharedLinkImporter
 import com.yige.tablet.data.db.ItemEntity
+import com.yige.tablet.data.prefs.StoredClosetFilter
+import com.yige.tablet.data.prefs.encodeClosetFilter
 import com.yige.tablet.util.Formats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -147,6 +150,30 @@ class ClosetViewModel(private val container: AppContainer) : ViewModel() {
 
     private var importSeq = 0
 
+    init {
+        // 恢复上次的筛选与排序（品类 / 价格区间 / 颜色 / 排序）
+        viewModelScope.launch {
+            val stored = container.settingsStore.settings.first().closetFilter ?: return@launch
+            val band = runCatching { PriceBand.valueOf(stored.priceBand) }.getOrDefault(PriceBand.ALL)
+            val sortValue = runCatching { ClosetSort.valueOf(stored.sort) }.getOrDefault(ClosetSort.DEFAULT)
+            category = stored.category
+            priceBand = band
+            colorName = stored.colorName
+            sort = sortValue
+            filter.value = filter.value.copy(
+                category = stored.category,
+                priceBand = band,
+                colorName = stored.colorName,
+                sort = sortValue,
+            )
+        }
+    }
+
+    private fun persistFilter() {
+        val json = encodeClosetFilter(category, priceBand.name, colorName, sort.name)
+        viewModelScope.launch { container.settingsStore.setClosetFilter(json) }
+    }
+
     fun consumeToast() {
         toastMessage = null
     }
@@ -154,6 +181,7 @@ class ClosetViewModel(private val container: AppContainer) : ViewModel() {
     fun selectCategory(value: String?) {
         category = value
         filter.value = filter.value.copy(category = value)
+        persistFilter()
     }
 
     fun updateQuery(value: String) {
@@ -164,16 +192,19 @@ class ClosetViewModel(private val container: AppContainer) : ViewModel() {
     fun selectPriceBand(value: PriceBand) {
         priceBand = value
         filter.value = filter.value.copy(priceBand = value)
+        persistFilter()
     }
 
     fun selectColorName(value: String?) {
         colorName = value
         filter.value = filter.value.copy(colorName = value)
+        persistFilter()
     }
 
     fun selectSort(value: ClosetSort) {
         sort = value
         filter.value = filter.value.copy(sort = value)
+        persistFilter()
     }
 
     /** 只重置筛选面板里的条件（价格 / 颜色 / 排序），保留品类胶囊与搜索词 */
@@ -182,6 +213,7 @@ class ClosetViewModel(private val container: AppContainer) : ViewModel() {
         colorName = null
         sort = ClosetSort.DEFAULT
         filter.value = filter.value.copy(priceBand = PriceBand.ALL, colorName = null, sort = ClosetSort.DEFAULT)
+        persistFilter()
     }
 
     /** 重置全部筛选条件（品类 / 搜索 / 价格 / 颜色 / 排序） */
@@ -192,6 +224,7 @@ class ClosetViewModel(private val container: AppContainer) : ViewModel() {
         colorName = null
         sort = ClosetSort.DEFAULT
         filter.value = ClosetFilter()
+        persistFilter()
     }
 
     fun toggleSelect(id: String) {
@@ -200,6 +233,50 @@ class ClosetViewModel(private val container: AppContainer) : ViewModel() {
 
     fun clearSelection() {
         selected = emptySet()
+    }
+
+    /** 全选当前列表里的单品 */
+    fun selectAll(ids: List<String>) {
+        selected = ids.toSet()
+    }
+
+    /** 批量改品类 */
+    fun batchUpdateCategory(newCategory: String) {
+        val ids = selected.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            container.itemRepository.updateCategory(ids, newCategory)
+            selected = emptySet()
+            val label = closetCategoryZh[newCategory] ?: newCategory
+            toastMessage = "已将 ${ids.size} 件单品移至$label"
+        }
+    }
+
+    /** 批量调价；price <= 0 表示清除价格（未定价） */
+    fun batchUpdatePrice(price: Double) {
+        val ids = selected.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val value = if (price > 0.0) price else 0.0
+            container.itemRepository.updatePrice(ids, value)
+            selected = emptySet()
+            toastMessage = if (value <= 0.0) "已清除 ${ids.size} 件单品的价格" else "已调整 ${ids.size} 件单品的价格"
+        }
+    }
+
+    /** 批量删除：同时解除与穿搭的关联并清理衣物照片文件 */
+    fun batchDelete() {
+        val ids = selected.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val images = ids.mapNotNull { container.itemRepository.get(it)?.imagePath }
+            container.itemRepository.deleteAll(ids)
+            selected = emptySet()
+            if (images.isNotEmpty()) {
+                withContext(Dispatchers.IO) { images.forEach { GarmentImageStore.remove(container.appContext, it) } }
+            }
+            toastMessage = "已删除 ${ids.size} 件单品"
+        }
     }
 
     /** 选完图后调用：把相册 URI 导入应用私有目录（先 AI 抠出衣服主体），供「添加单品」弹层预览与持久化 */
@@ -330,7 +407,8 @@ class ClosetViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun itemsForFit(): List<String> = selected.take(4)
+    /** 已选单品全部带入试穿（不再限制 4 件） */
+    fun itemsForFit(): List<String> = selected.toList()
 
     companion object {
         fun factory(container: AppContainer) = viewModelFactory {

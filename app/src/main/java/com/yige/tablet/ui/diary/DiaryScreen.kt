@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import com.yige.tablet.ui.components.SecondaryButton
 import com.yige.tablet.ui.components.YigeCard
 import com.yige.tablet.ui.components.YigeIcon
 import com.yige.tablet.ui.icons.YigeIcons
+import com.yige.tablet.ui.theme.Card
 import com.yige.tablet.ui.theme.CardShape
 import com.yige.tablet.ui.theme.DangerText
 import com.yige.tablet.ui.theme.Dimens
@@ -78,6 +80,7 @@ import com.yige.tablet.ui.theme.YigeSans
 import com.yige.tablet.util.Formats
 import com.yige.tablet.util.ToastHost
 import com.yige.tablet.util.seasonLabel
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.TextStyle as JavaTextStyle
 import java.util.Locale
@@ -96,8 +99,14 @@ private fun dateHeader(date: LocalDate): String {
     return "${date.year}年${date.monthValue}月${date.dayOfMonth}日  $weekday"
 }
 
-/** 列表小图走 thumbs/ 缩略图（与陈列页同一套人体模型图，仅尺寸更小） */
+/** 列表小图走 thumbs/ 缩略图（与陈列页同一套人体模型图，仅尺寸更小）；试穿存入的本地文件 / 绝对路径直接使用 */
 private fun figureThumb(path: String): String = path.replaceFirst("looks/", "thumbs/")
+
+private fun diaryFigureModel(path: String): String = when {
+    path.startsWith("file:") || path.startsWith("content:") || path.startsWith("http") -> path
+    path.startsWith("/") -> "file://$path"
+    else -> "file:///android_asset/${figureThumb(path)}"
+}
 
 /**
  * 穿搭日记：按日期分组的列表（图左文右的白色卡片）；
@@ -111,7 +120,23 @@ fun DiaryScreen(
 ) {
     val vm: DiaryViewModel = viewModel(factory = DiaryViewModel.factory(container))
     val outfits by vm.visibleOutfits.collectAsState()
+    val allOutfits by vm.outfits.collectAsState()
     val figures by vm.figures.collectAsState()
+    val stats = remember(allOutfits) { diaryStats(allOutfits) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // 生成分享长图（同时存入相册）并调起系统分享面板
+    val shareOutfit: (OutfitWithItems) -> Unit = { target ->
+        scope.launch {
+            val file = exportOutfitPoster(context, target)
+            if (file != null) {
+                toastHost.show("已生成穿搭长图并存到相册")
+                sharePoster(context, file)
+            } else {
+                toastHost.show("长图生成失败，请重试")
+            }
+        }
+    }
 
     var selectedId by remember { mutableStateOf<String?>(null) }
     var sheetOpen by remember { mutableStateOf(false) }
@@ -135,6 +160,7 @@ fun DiaryScreen(
         if (compact) {
             DiaryList(
                 outfits = outfits,
+                stats = stats,
                 selectedId = selected?.id,
                 onSelect = {
                     selectedId = it
@@ -155,13 +181,14 @@ fun DiaryScreen(
                 ) {
                     DiaryDetail(
                         outfit = selected,
+                        stats = stats,
                         frames = selectedFrames,
                         generated = generated,
                         generating = vm.generating,
                         progress = vm.generatingProgress,
                         previewHeight = 260.dp,
                         onGenerate = { vm.generate360(selected) },
-                        onShare = { toastHost.show("已保存到相册") },
+                        onShare = { shareOutfit(selected) },
                         onDelete = {
                             vm.deleteOutfit(selected.id)
                             sheetOpen = false
@@ -175,6 +202,7 @@ fun DiaryScreen(
             Row(Modifier.fillMaxSize()) {
                 DiaryList(
                     outfits = outfits,
+                    stats = stats,
                     selectedId = selected?.id,
                     onSelect = { selectedId = it },
                     modifier = Modifier.width(Dimens.DiaryListWidth).fillMaxHeight(),
@@ -189,13 +217,14 @@ fun DiaryScreen(
                             Column(Modifier.verticalScroll(rememberScrollState())) {
                                 DiaryDetail(
                                     outfit = selected,
+                                    stats = stats,
                                     frames = selectedFrames,
                                     generated = generated,
                                     generating = vm.generating,
                                     progress = vm.generatingProgress,
                                     previewHeight = 300.dp,
                                     onGenerate = { vm.generate360(selected) },
-                                    onShare = { toastHost.show("已保存到相册") },
+                                    onShare = { shareOutfit(selected) },
                                     onDelete = {
                                         vm.deleteOutfit(selected.id)
                                         toastHost.show("已删除这一套记录")
@@ -218,10 +247,11 @@ fun DiaryScreen(
     }
 }
 
-/** 按日期分组的列表 */
+/** 按日期分组的列表（顶部固定一张统计卡） */
 @Composable
 private fun DiaryList(
     outfits: List<OutfitWithItems>,
+    stats: DiaryStats,
     selectedId: String?,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -251,6 +281,10 @@ private fun DiaryList(
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = Dimens.PagePaddingH, vertical = 4.dp),
     ) {
+        item(key = "stats") {
+            DiaryStatsCard(stats)
+            Spacer(Modifier.height(Dimens.CardSpacing))
+        }
         grouped.forEach { (date, list) ->
             item(key = "header-$date") { SectionHeader(dateHeader(date)) }
             item(key = "group-$date") {
@@ -290,12 +324,12 @@ private fun OutfitRow(
             Modifier
                 .size(width = 52.dp, height = 68.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color.White),
+                .background(Card),
             contentAlignment = Alignment.BottomCenter,
         ) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
-                    .data("file:///android_asset/${figureThumb(outfit.outfit.figureImage)}")
+                    .data(diaryFigureModel(outfit.outfit.figureImage))
                     .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
@@ -336,6 +370,7 @@ private fun OutfitRow(
 @Composable
 private fun DiaryDetail(
     outfit: OutfitWithItems,
+    stats: DiaryStats,
     frames: List<String>,
     generated: Boolean,
     generating: Boolean,
@@ -406,11 +441,10 @@ private fun DiaryDetail(
 
         SectionHeader("统计")
         GroupContainer(Modifier.fillMaxWidth()) {
-            val count = outfit.items.size
             Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                StatCell("本月穿着", 8 + count * 2, Modifier.weight(1f))
-                StatCell("重复穿搭", (count - 1).coerceAtLeast(0), Modifier.weight(1f))
-                StatCell("新增单品", if (count > 3) 2 else 1, Modifier.weight(1f))
+                StatCell("本月穿搭", stats.monthOutfits, Modifier.weight(1f))
+                StatCell("本月单品", stats.monthItems, Modifier.weight(1f))
+                StatCell("累计穿搭", stats.totalOutfits, Modifier.weight(1f))
             }
         }
 
@@ -455,5 +489,77 @@ private fun StatCell(label: String, value: Int, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text("$value", style = NumberLargeStyle)
         Text(label, style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, color = Ink3))
+    }
+}
+
+/** 日记总览统计卡：本月 / 累计 + 按季节 + 近 6 个月柱状 */
+@Composable
+private fun DiaryStatsCard(stats: DiaryStats) {
+    YigeCard(Modifier.fillMaxWidth(), padding = 16.dp) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "穿搭统计",
+                style = TextStyle(fontFamily = YigeSans, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.W600, color = Ink2),
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "近 6 个月 · 累计 ${stats.totalOutfits} 套",
+                style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, color = Ink3, fontFeatureSettings = com.yige.tablet.ui.theme.TABULAR),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth()) {
+            StatCell("本月穿搭", stats.monthOutfits, Modifier.weight(1f))
+            StatCell("本月单品", stats.monthItems, Modifier.weight(1f))
+            StatCell("累计穿搭", stats.totalOutfits, Modifier.weight(1f))
+            StatCell("累计单品", stats.totalItems, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(12.dp))
+        Hairline(startIndent = 0.dp)
+        Spacer(Modifier.height(12.dp))
+        // 按季节
+        Row(Modifier.fillMaxWidth()) {
+            stats.seasons.forEach { season ->
+                Column(Modifier.weight(1f)) {
+                    Text(season.label, style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.W500, color = Ink))
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "${season.outfits} 套 · ${season.items} 件",
+                        style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, color = Ink3, fontFeatureSettings = com.yige.tablet.ui.theme.TABULAR),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Hairline(startIndent = 0.dp)
+        Spacer(Modifier.height(10.dp))
+        // 按月（近 6 个月）
+        val maxOutfits = stats.months.maxOfOrNull { it.outfits }?.coerceAtLeast(1) ?: 1
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            stats.months.forEach { month ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "${month.outfits}",
+                        style = TextStyle(fontFamily = YigeSans, fontSize = 10.sp, color = Ink3, fontFeatureSettings = com.yige.tablet.ui.theme.TABULAR),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.BottomCenter) {
+                        val barHeight = if (month.outfits > 0) (44f * month.outfits / maxOutfits).coerceAtLeast(6f) else 2f
+                        Box(
+                            Modifier
+                                .fillMaxWidth(0.6f)
+                                .height(barHeight.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (month.outfits > 0) Ink else FillGray),
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        month.label,
+                        style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, color = Ink3, fontFeatureSettings = com.yige.tablet.ui.theme.TABULAR),
+                    )
+                }
+            }
+        }
     }
 }

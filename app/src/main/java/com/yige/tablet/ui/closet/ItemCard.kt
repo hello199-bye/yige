@@ -3,11 +3,10 @@ package com.yige.tablet.ui.closet
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,15 +36,16 @@ import com.yige.tablet.ui.components.GarmentImage
 import com.yige.tablet.ui.components.YigeIcon
 import com.yige.tablet.ui.icons.YigeIcons
 import com.yige.tablet.ui.theme.ButtonShape
+import com.yige.tablet.ui.theme.Card
 import com.yige.tablet.ui.theme.CardShape
 import com.yige.tablet.ui.theme.DangerText
 import com.yige.tablet.ui.theme.Dimens
 import com.yige.tablet.ui.theme.FillGray2
 import com.yige.tablet.ui.theme.Ink
-import com.yige.tablet.ui.theme.Ink3
 import com.yige.tablet.ui.theme.InnerShape
 import com.yige.tablet.ui.theme.MenuShape
 import com.yige.tablet.ui.theme.NumberStyle
+import com.yige.tablet.ui.theme.OnInk
 import com.yige.tablet.ui.theme.YigeSans
 import com.yige.tablet.util.Formats
 
@@ -59,7 +58,7 @@ val closetCategoryZh = mapOf(
     "accessory" to "包配",
 )
 
-/** 衣橱卡片：纯白、圆角 14、内边距 12；图片区 1:1 浅灰（左上角价格角标）+ 名称 + 品类两行 */
+/** 衣橱卡片：圆角 14、内边距 12；图片区 1:1（左上角价格角标、右上角「⋯」菜单）；轻点/长按进入多选 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ItemCard(
@@ -78,11 +77,11 @@ fun ItemCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(CardShape)
-                .background(Color.White)
+                .background(Card)
                 .then(if (selected) Modifier.border(1.5.dp, Ink, CardShape) else Modifier)
                 .combinedClickable(
                     onClick = onClick,
-                    onLongClick = { menuOpen = true },
+                    onLongClick = onClick,
                 )
                 .padding(Dimens.CardPadding),
         ) {
@@ -101,7 +100,7 @@ fun ItemCard(
                             .align(Alignment.TopStart)
                             .padding(8.dp)
                             .clip(ButtonShape)
-                            .background(Color.White.copy(alpha = 0.92f))
+                            .background(Card.copy(alpha = 0.92f))
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
                         Text(
@@ -109,6 +108,19 @@ fun ItemCard(
                             style = NumberStyle.copy(fontSize = 12.sp, lineHeight = 15.sp, color = Ink),
                         )
                     }
+                }
+                // 更多操作：查看详情 / 编辑 / 删除（长按已用于多选，这里保留常驻入口）
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Card.copy(alpha = 0.92f))
+                        .clickable { menuOpen = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    YigeIcon(YigeIcons.More, tint = Ink, size = 12.dp, contentDescription = "更多操作")
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -130,13 +142,13 @@ fun ItemCard(
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .padding(20.dp)
+                    .padding(top = 10.dp, end = 40.dp)
                     .size(18.dp)
                     .clip(CircleShape)
                     .background(Ink),
                 contentAlignment = Alignment.Center,
             ) {
-                YigeIcon(YigeIcons.Check, tint = Color.White, size = 10.dp)
+                YigeIcon(YigeIcons.Check, tint = OnInk, size = 10.dp)
             }
         }
 
@@ -144,7 +156,7 @@ fun ItemCard(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
             shape = MenuShape,
-            containerColor = Color.White,
+            containerColor = Card,
         ) {
             DropdownMenuItem(
                 text = { Text("查看详情", style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink)) },

@@ -50,6 +50,8 @@ data class LookbookOptions(
     val onLinkPiece: (Look, LookPiece) -> Unit = { _, _ -> },
     /** 请求修改人物昵称（name 为空串表示恢复默认名称） */
     val onRenameLook: (Look, String) -> Unit = { _, _ -> },
+    /** 请求把人物从 from 位置移动到 to 位置（索引面板拖动排序） */
+    val onReorderLooks: (Int, Int) -> Unit = { _, _ -> },
 )
 
 /**

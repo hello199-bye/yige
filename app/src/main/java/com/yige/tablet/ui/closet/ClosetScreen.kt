@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,8 +57,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.yige.tablet.AppContainer
@@ -78,6 +82,9 @@ import com.yige.tablet.ui.components.YigeIcon
 import com.yige.tablet.ui.components.YigeSearchField
 import com.yige.tablet.ui.icons.YigeIcons
 import com.yige.tablet.ui.theme.ButtonShape
+import com.yige.tablet.ui.theme.Card
+import com.yige.tablet.ui.theme.DangerText
+import com.yige.tablet.ui.theme.DialogShape
 import com.yige.tablet.ui.theme.Dimens
 import com.yige.tablet.ui.theme.FieldShape
 import com.yige.tablet.ui.theme.FillGray
@@ -87,6 +94,8 @@ import com.yige.tablet.ui.theme.Ink2
 import com.yige.tablet.ui.theme.Ink3
 import com.yige.tablet.ui.theme.Ink4
 import com.yige.tablet.ui.theme.InnerShape
+import com.yige.tablet.ui.theme.OnInk
+import com.yige.tablet.ui.theme.PageBg
 import com.yige.tablet.ui.theme.YigeSans
 import com.yige.tablet.util.Formats
 import com.yige.tablet.util.ToastHost
@@ -116,7 +125,8 @@ private val colorSwatches = listOf(
 
 private const val DEFAULT_COLOR = "浅花灰"
 
-private val FieldLabelStyle = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.W500, color = Ink2)
+private val FieldLabelStyle: TextStyle
+    get() = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.W500, color = Ink2)
 
 /** 没有自定义照片时的兜底矢量图（正常都会带照片，仅极端情况用） */
 private fun fallbackImageKey(category: String): String = when (category) {
@@ -148,6 +158,9 @@ fun ClosetScreen(
     var revealItemId by remember { mutableStateOf<String?>(null) }
     var addMenuOpen by remember { mutableStateOf(false) }
     var linkDialogOpen by remember { mutableStateOf(false) }
+    var batchCategoryOpen by remember { mutableStateOf(false) }
+    var batchPriceOpen by remember { mutableStateOf(false) }
+    var batchDeleteOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(searchFocusRequest) {
         if (searchFocusRequest > 0) runCatching { focusRequester.requestFocus() }
@@ -234,19 +247,39 @@ fun ClosetScreen(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            val activeSummary = buildList {
+            val sheetSummary = buildList {
                 if (vm.priceBand != PriceBand.ALL) add(vm.priceBand.label)
                 vm.colorName?.let { add(it) }
                 if (vm.sort != ClosetSort.DEFAULT) add(vm.sort.label)
+            }.joinToString(" · ")
+            val activeSummary = buildList {
+                vm.category?.let { cat -> chips.firstOrNull { it.first == cat }?.let { add(it.second) } }
+                vm.query.trim().takeIf { it.isNotEmpty() }?.let { add("“$it”") }
+                if (sheetSummary.isNotEmpty()) add(sheetSummary)
             }.joinToString(" · ")
             if (activeSummary.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "已筛选：$activeSummary",
                         style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, color = Ink3),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    TextActionButton("清除", onClick = { vm.resetSheetFilters() })
+                    // 一键把当前筛选结果带入试穿（不再受 4 件上限约束）
+                    TextActionButton(
+                        "带入试穿",
+                        onClick = {
+                            val ids = items.map { it.id }
+                            if (ids.isNotEmpty()) {
+                                vm.clearSelection()
+                                onGoToFit(ids)
+                            }
+                        },
+                        prominent = true,
+                        enabled = items.isNotEmpty(),
+                    )
+                    TextActionButton("清除", onClick = { vm.resetAllFilters() })
                 }
             }
             // 网格
@@ -308,10 +341,10 @@ fun ClosetScreen(
                 .clickable { addMenuOpen = true },
             contentAlignment = Alignment.Center,
         ) {
-            YigeIcon(YigeIcons.Plus, tint = Color.White, contentDescription = "添加单品")
+            YigeIcon(YigeIcons.Plus, tint = OnInk, contentDescription = "添加单品")
         }
 
-        // 底部选择条
+        // 底部多选操作条：全选 / 批量改品类 / 批量调价 / 批量删除 / 去试穿 / 取消
         AnimatedVisibility(
             visible = vm.selected.isNotEmpty(),
             enter = fadeIn() + slideInVertically { it / 3 },
@@ -324,26 +357,59 @@ fun ClosetScreen(
                     .background(Ink)
                     .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("已选 ${vm.selected.size} 件", style = TextStyle(fontFamily = YigeSans, fontSize = 13.sp, color = Color.White))
-                Spacer(Modifier.width(12.dp))
-                Box(
-                    modifier = Modifier
-                        .height(30.dp)
-                        .clip(ButtonShape)
-                        .background(Color.White)
-                        .clickable {
-                            val ids = vm.itemsForFit()
-                            vm.clearSelection()
-                            onGoToFit(ids)
-                        }
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("去试穿", style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, fontWeight = FontWeight.W600, color = Ink))
-                }
+                Text(
+                    "已选 ${vm.selected.size} 件",
+                    style = TextStyle(fontFamily = YigeSans, fontSize = 13.sp, fontWeight = FontWeight.W500, color = OnInk),
+                )
+                Spacer(Modifier.width(4.dp))
+                BarPill("全选", enabled = items.isNotEmpty() && vm.selected.size < items.size, onClick = { vm.selectAll(items.map { it.id }) })
+                BarPill("改品类", onClick = { batchCategoryOpen = true })
+                BarPill("调价", onClick = { batchPriceOpen = true })
+                BarPill("删除", danger = true, onClick = { batchDeleteOpen = true })
+                BarPill("去试穿", prominent = true, onClick = {
+                    val ids = vm.itemsForFit()
+                    vm.clearSelection()
+                    onGoToFit(ids)
+                })
+                BarPill("取消", onClick = { vm.clearSelection() })
             }
         }
+    }
+
+    if (batchCategoryOpen && vm.selected.isNotEmpty()) {
+        BatchCategorySheet(
+            count = vm.selected.size,
+            onPick = { categoryValue ->
+                batchCategoryOpen = false
+                vm.batchUpdateCategory(categoryValue)
+            },
+            onDismiss = { batchCategoryOpen = false },
+        )
+    }
+
+    if (batchPriceOpen && vm.selected.isNotEmpty()) {
+        BatchPriceSheet(
+            count = vm.selected.size,
+            currency = currency,
+            onConfirm = { price ->
+                batchPriceOpen = false
+                vm.batchUpdatePrice(price)
+            },
+            onDismiss = { batchPriceOpen = false },
+        )
+    }
+
+    if (batchDeleteOpen && vm.selected.isNotEmpty()) {
+        BatchDeleteDialog(
+            count = vm.selected.size,
+            onConfirm = {
+                batchDeleteOpen = false
+                vm.batchDelete()
+            },
+            onCancel = { batchDeleteOpen = false },
+        )
     }
 
     if (dialogOpen) {
@@ -603,7 +669,7 @@ private fun ItemEditorDialog(
                     .align(Alignment.BottomEnd)
                     .padding(8.dp)
                     .clip(InnerShape)
-                    .background(Color.White.copy(alpha = 0.92f))
+                    .background(Card.copy(alpha = 0.92f))
                     .clickable(onClick = onPickImage)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -713,7 +779,7 @@ private fun ColorSwatches(selected: String, onSelect: (String) -> Unit) {
                         .border(1.dp, Ink4.copy(alpha = 0.6f), CircleShape),
                 )
                 Spacer(Modifier.width(6.dp))
-                Text(label, style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, color = if (active) Color.White else Ink))
+                Text(label, style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, color = if (active) OnInk else Ink))
             }
         }
     }
@@ -725,6 +791,145 @@ private fun CategoryChips(selected: String, onSelect: (String) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         chips.drop(1).forEach { (value, label) ->
             YigeChip(label = label, selected = selected == value, onClick = { onSelect(value ?: "tops") })
+        }
+    }
+}
+
+/** 多选操作条上的小胶囊：底色 OnInk（与 Ink 底相反），文字 Ink */
+@Composable
+private fun BarPill(
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    prominent: Boolean = false,
+) {
+    Box(
+        modifier = Modifier
+            .height(30.dp)
+            .clip(ButtonShape)
+            .background(OnInk.copy(alpha = if (enabled) 1f else 0.45f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = TextStyle(
+                fontFamily = YigeSans, fontSize = 12.sp,
+                fontWeight = if (prominent) FontWeight.W600 else FontWeight.W500,
+                color = when {
+                    !enabled -> Ink.copy(alpha = 0.5f)
+                    danger -> DangerText
+                    else -> Ink
+                },
+            ),
+        )
+    }
+}
+
+/** 批量改品类弹层 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BatchCategorySheet(count: Int, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    IosModalSheet(title = "批量改品类", onDismiss = onDismiss, cancelLabel = "取消") {
+        Text(
+            "将已选的 $count 件单品移动到：",
+            style = TextStyle(fontFamily = YigeSans, fontSize = 13.sp, lineHeight = 18.sp, color = Ink2),
+        )
+        Spacer(Modifier.height(12.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            chips.drop(1).forEach { (value, label) ->
+                YigeChip(label = label, selected = false, onClick = { onPick(value ?: "tops") })
+            }
+        }
+    }
+}
+
+/** 批量调价弹层：统一设置价格，留空或 0 清除价格 */
+@Composable
+private fun BatchPriceSheet(
+    count: Int,
+    currency: String,
+    onConfirm: (Double) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var priceText by remember { mutableStateOf("") }
+    IosModalSheet(
+        title = "批量调价",
+        onDismiss = onDismiss,
+        confirmLabel = "保存",
+        cancelLabel = "取消",
+        onConfirm = { onConfirm(Formats.parsePrice(priceText)) },
+    ) {
+        Text(
+            "为已选的 $count 件单品设置统一价格；留空或填 0 表示清除价格。",
+            style = TextStyle(fontFamily = YigeSans, fontSize = 13.sp, lineHeight = 18.sp, color = Ink2),
+        )
+        Spacer(Modifier.height(12.dp))
+        Text("价格", style = FieldLabelStyle)
+        Spacer(Modifier.height(6.dp))
+        BasicTextField(
+            value = priceText,
+            onValueChange = { raw ->
+                val cleaned = raw.filter { it.isDigit() || it == '.' }.take(10)
+                if (Regex("^\\d{0,7}(\\.\\d{0,2})?$").matches(cleaned)) priceText = cleaned
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            textStyle = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink),
+            cursorBrush = SolidColor(Ink),
+            modifier = Modifier.fillMaxWidth(),
+            decorationBox = { inner ->
+                Row(
+                    Modifier.fillMaxWidth().height(40.dp).clip(FieldShape).background(FillGray).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(currency, style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink2))
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (priceText.isEmpty()) {
+                            Text("留空表示清除价格", style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink3))
+                        }
+                        inner()
+                    }
+                }
+            },
+        )
+    }
+}
+
+/** 批量删除二次确认 */
+@Composable
+private fun BatchDeleteDialog(count: Int, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.18f))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onCancel),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier
+                    .width(340.dp)
+                    .clip(DialogShape)
+                    .background(PageBg)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .padding(20.dp),
+            ) {
+                Text("删除 $count 件单品", style = TextStyle(fontFamily = YigeSans, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.W600, color = Ink))
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "删除后不可恢复，已保存的穿搭里这些单品也会一并移除。",
+                    style = TextStyle(fontFamily = YigeSans, fontSize = 13.sp, lineHeight = 19.sp, color = Ink2),
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecondaryButton("取消", onCancel, Modifier.weight(1f))
+                    SecondaryButton("删除", onConfirm, Modifier.weight(1f), danger = true)
+                }
+            }
         }
     }
 }

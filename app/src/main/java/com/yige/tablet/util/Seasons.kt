@@ -17,6 +17,14 @@ fun seasonLabel(season: String): String = when (normalizeSeason(season)) {
     else -> season
 }
 
+/** 按月份推断季节：3-5 春、6-8 夏、9-11 秋、12/1/2 冬 */
+fun seasonForMonth(month: Int): String = when (month) {
+    in 3..5 -> "SPRING"
+    in 6..8 -> "SUMMER"
+    in 9..11 -> "AUTUMN"
+    else -> "WINTER"
+}
+
 /** 筛选用的季节选项：标准化 key 与中文名 */
 val seasonOptions = listOf(
     "SPRING" to "春季",

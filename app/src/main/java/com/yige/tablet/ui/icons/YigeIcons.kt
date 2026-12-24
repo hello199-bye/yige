@@ -248,4 +248,17 @@ object YigeIcons {
             "M12 10.4 4.4 16.2A1.2 1.2 0 0 0 5.2 18.4H18.8A1.2 1.2 0 0 0 19.6 16.2L12 10.4Z",
         )
     }
+
+    /** 拖动手柄：两列点阵 */
+    val DragHandle: ImageVector by lazy {
+        strokeIcon(
+            "drag-handle",
+            "M9 7H9.01",
+            "M15 7H15.01",
+            "M9 12H9.01",
+            "M15 12H15.01",
+            "M9 17H9.01",
+            "M15 17H15.01",
+        )
+    }
 }

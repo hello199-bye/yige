@@ -22,6 +22,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,7 +99,11 @@ import com.yige.tablet.data.cutout.LookFigureStore
 import com.yige.tablet.data.cutout.PersonCutout
 import com.yige.tablet.data.db.ItemEntity
 import com.yige.tablet.data.db.Seed
+import com.yige.tablet.data.prefs.AUTOPLAY_INTERVAL_OPTIONS
 import com.yige.tablet.data.prefs.ExtraLook
+import com.yige.tablet.data.prefs.FontScaleOption
+import com.yige.tablet.data.prefs.ThemeMode
+import com.yige.tablet.data.prefs.resolveDark
 import com.yige.tablet.data.update.ApkInstaller
 import com.yige.tablet.data.update.GitHubUpdater
 import com.yige.tablet.data.update.UpdateUiState
@@ -154,6 +159,7 @@ import com.yige.tablet.ui.theme.LineColor
 import com.yige.tablet.ui.theme.MenuShape
 import com.yige.tablet.ui.theme.Motion
 import com.yige.tablet.ui.theme.NumberStyle
+import com.yige.tablet.ui.theme.OnInk
 import com.yige.tablet.ui.theme.PageBg
 import com.yige.tablet.ui.theme.SectionHeaderStyle
 import com.yige.tablet.ui.theme.YigeSans
@@ -195,9 +201,11 @@ fun YigeShell(container: AppContainer) {
     var pendingFitItemIds by remember { mutableStateOf<List<String>>(emptyList()) }
     val lookbookController = remember { LookbookController() }
     var lookbookActiveRestored by remember { mutableStateOf(false) }
+    var pendingActiveLookId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val railBackdrop = rememberLayerBackdrop()
     val settings by container.settingsStore.settings.collectAsState(initial = com.yige.tablet.data.prefs.YigeSettings())
+    val darkTheme = resolveDark(settings.themeMode, isSystemInDarkTheme())
     // 与各页面共用同一 ViewModel 实例（Activity 级），顶部筛选面板改的就是页面正在用的条件
     val closetVm: ClosetViewModel = viewModel(factory = ClosetViewModel.factory(container))
     val diaryVm: DiaryViewModel = viewModel(factory = DiaryViewModel.factory(container))
@@ -319,7 +327,7 @@ fun YigeShell(container: AppContainer) {
     val outfits by container.outfitRepository.observeOutfits().collectAsState(initial = emptyList())
     val items by container.itemRepository.observeItems().collectAsState(initial = emptyList())
     val addedLookIds = remember(settings.addedLooks) { settings.addedLooks.map { it.id }.toSet() }
-    val lookbookLooks = remember(settings.customLookIds, settings.deletedLookIds, settings.addedLooks, settings.pieceLinks, settings.lookNicknames, items, lookImageRevision) {
+    val lookbookLooks = remember(settings.customLookIds, settings.deletedLookIds, settings.addedLooks, settings.pieceLinks, settings.lookNicknames, settings.lookOrder, items, lookImageRevision) {
         val defaults = defaultLooks
             .filter { it.id !in settings.deletedLookIds }
             .map { look ->
@@ -345,20 +353,36 @@ fun YigeShell(container: AppContainer) {
                 thumbnail = LookFigureStore.fileUri(if (thumb.exists()) thumb else full),
             )
         }
+        val base = (defaults + added).take(MAX_LOOKS)
+        // 应用用户拖动调整过的人物顺序：按 lookOrder 排列，新出现的人物补在末尾
+        val ordered = if (settings.lookOrder.isEmpty()) base else {
+            val byId = base.associateBy { it.id }
+            val picked = settings.lookOrder.distinct().mapNotNull { byId[it] }
+            val pickedIds = picked.map { it.id }.toSet()
+            picked + base.filter { it.id !in pickedIds }
+        }
         // 陈列单品按关联的衣橱单品实时解析：名称 / 价格 / 尺码档位随衣橱变化
-        resolveLooks((defaults + added).take(MAX_LOOKS), items, settings.pieceLinks).map { look ->
+        resolveLooks(ordered, items, settings.pieceLinks).map { look ->
             // 自定义昵称覆盖默认款名，陈列各处（环形标题 / 索引 / 详情 / 购物袋）统一生效
             val nick = settings.lookNicknames[look.id]?.trim().orEmpty()
             if (nick.isEmpty()) look else look.copy(name = nick)
         }
     }
-    // 新增人物保存后，环形陈列自动聚焦到新人物
+    // 新增人物保存后，环形陈列自动聚焦到新人物；拖动调整顺序后聚焦回原来的人物
     LaunchedEffect(lookbookLooks) {
-        val target = pendingAddedLookId ?: return@LaunchedEffect
-        val idx = lookbookLooks.indexOfFirst { it.id == target }
-        if (idx >= 0) {
-            pendingAddedLookId = null
-            lookbookController.focusLook(idx)
+        val addedTarget = pendingAddedLookId
+        if (addedTarget != null) {
+            val idx = lookbookLooks.indexOfFirst { it.id == addedTarget }
+            if (idx >= 0) {
+                pendingAddedLookId = null
+                lookbookController.focusLook(idx)
+            }
+        }
+        val activeTarget = pendingActiveLookId
+        if (activeTarget != null) {
+            val idx = lookbookLooks.indexOfFirst { it.id == activeTarget }
+            pendingActiveLookId = null
+            if (idx >= 0) lookbookController.focusLook(idx)
         }
     }
     val viewSlidePx = with(LocalDensity.current) { Motion.VIEW_SWITCH_OFFSET_DP.dp.roundToPx() }
@@ -567,10 +591,21 @@ fun YigeShell(container: AppContainer) {
                         YigeView.LOOKBOOK -> {
                             MoreMenuItem(
                                 text = "自动播放",
-                                subtitle = if (settings.autoplay) "已开启 · 每 6 秒切换一套" else "已关闭",
+                                subtitle = if (settings.autoplay) "已开启 · 每 ${settings.autoplayIntervalSec} 秒切换一套" else "已关闭",
                             ) {
                                 moreMenuOpen = false
                                 scope.launch { container.settingsStore.setAutoplay(!settings.autoplay) }
+                            }
+                            MoreMenuItem(
+                                text = "播放间隔",
+                                subtitle = "当前 ${settings.autoplayIntervalSec} 秒 · 点按切换（4 / 6 / 10 秒）",
+                            ) {
+                                val options = AUTOPLAY_INTERVAL_OPTIONS
+                                val idx = options.indexOf(settings.autoplayIntervalSec)
+                                val next = options[if (idx >= 0) (idx + 1) % options.size else 0]
+                                moreMenuOpen = false
+                                scope.launch { container.settingsStore.setAutoplayIntervalSec(next) }
+                                toastHost.show("自动播放间隔：每 $next 秒")
                             }
                             MoreMenuItem(
                                 text = "减弱动效",
@@ -638,13 +673,13 @@ fun YigeShell(container: AppContainer) {
                             options = LookbookOptions(
                                 looks = lookbookLooks,
                                 chrome = Chrome.NONE,
-                                background = 0xFFF5F5F7,
+                                background = if (darkTheme) 0xFF101413 else 0xFFF5F5F7,
                                 brand = "衣格",
                                 dropName = "2026 冬季系列",
                                 currency = settings.currency,
                                 bundleDiscount = 0.1f,
                                 autoplay = settings.autoplay,
-                                autoplayInterval = 6000,
+                                autoplayInterval = settings.autoplayIntervalSec * 1000,
                                 reducedMotion = settings.reduceMotion || container.settingsStore.systemAnimationsDisabled(),
                                 active = settings.lookbookActive,
                                 onLookOpen = { look, _ ->
@@ -715,6 +750,17 @@ fun YigeShell(container: AppContainer) {
                                         }
                                     }
                                 },
+                                onReorderLooks = { from, to ->
+                                    val ids = lookbookLooks.map { it.id }.toMutableList()
+                                    if (from in ids.indices && to in ids.indices && from != to) {
+                                        val activeId = lookbookLooks.getOrNull(lookbookController.active)?.id
+                                        val moved = ids.removeAt(from)
+                                        ids.add(to, moved)
+                                        pendingActiveLookId = activeId
+                                        scope.launch { container.settingsStore.setLookOrder(ids) }
+                                        toastHost.show("已调整人物顺序")
+                                    }
+                                },
                             ),
                             state = lookbookController,
                         )
@@ -747,8 +793,10 @@ fun YigeShell(container: AppContainer) {
     }
 
     sheetItem?.let { item ->
+        // 以实时数据为准：换装 / 批量调价后穿着次数与单次成本立即刷新
+        val liveItem = items.firstOrNull { it.id == item.id } ?: item
         ItemDetailSheet(
-            item = item,
+            item = liveItem,
             lastWornDate = outfits.firstOrNull()?.outfit?.date?.let(Formats::ymd) ?: "—",
             onDismiss = { sheetItem = null },
             currency = settings.currency,
@@ -970,7 +1018,7 @@ private fun YigeTopBar(
                 expanded = moreExpanded,
                 onDismissRequest = { onMoreExpandedChange(false) },
                 shape = MenuShape,
-                containerColor = Color.White,
+                containerColor = Card,
             ) {
                 moreContent()
             }
@@ -1049,8 +1097,46 @@ private fun SettingsSheet(
     var aiModel by remember(settings.aiModel) { mutableStateOf(settings.aiModel) }
 
     IosModalSheet(title = "设置", onDismiss = onDismiss, confirmLabel = "完成", onConfirm = onDismiss) {
+        Text(
+            "显示与无障碍",
+            style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, fontWeight = FontWeight.W600, color = Ink3),
+            modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
+        )
         GroupContainer(Modifier.fillMaxWidth()) {
-            ListRow("自动播放", subtitle = "陈列页每 6 秒切换一套", trailing = {
+            Column(Modifier.padding(12.dp)) {
+                Text("外观", style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, fontWeight = FontWeight.W500, color = Ink2))
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        YigeChip(
+                            label = mode.label,
+                            selected = settings.themeMode == mode,
+                            onClick = { scope.launch { container.settingsStore.setThemeMode(mode) } },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("界面字号", style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, fontWeight = FontWeight.W500, color = Ink2))
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FontScaleOption.entries.forEach { option ->
+                        YigeChip(
+                            label = option.label,
+                            selected = settings.fontScale == option,
+                            onClick = { scope.launch { container.settingsStore.setFontScale(option) } },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "示例：衣橱 29 件单品 · 记录每一天的穿搭",
+                    style = TextStyle(fontFamily = YigeSans, fontSize = 13.sp, lineHeight = 18.sp, color = Ink3),
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        GroupContainer(Modifier.fillMaxWidth()) {
+            ListRow("自动播放", subtitle = "陈列页每 ${settings.autoplayIntervalSec} 秒切换一套", trailing = {
                 IosSwitch(checked = settings.autoplay, onCheckedChange = { v -> scope.launch { container.settingsStore.setAutoplay(v) } })
             })
             Hairline()
@@ -1457,7 +1543,7 @@ private fun ProfileSheet(
                         .semantics { contentDescription = "更换头像" },
                     contentAlignment = Alignment.Center,
                 ) {
-                    YigeIcon(YigeIcons.Photo, tint = Color.White, size = 14.dp)
+                    YigeIcon(YigeIcons.Photo, tint = OnInk, size = 14.dp)
                 }
             }
             Spacer(Modifier.height(10.dp))

@@ -43,10 +43,12 @@ import com.yige.tablet.ui.theme.FillGray
 import com.yige.tablet.ui.theme.Ink
 import com.yige.tablet.ui.theme.Ink3
 import com.yige.tablet.ui.theme.Ink4
+import com.yige.tablet.ui.theme.OnInk
 import com.yige.tablet.ui.theme.YigeSans
 import com.yige.tablet.util.seasonOptions
 
-private val FilterSectionStyle = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, fontWeight = FontWeight.W600, color = Ink3)
+private val FilterSectionStyle: TextStyle
+    get() = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, fontWeight = FontWeight.W600, color = Ink3)
 
 private val closetCategoryOptions = listOf(
     null to "全部",
@@ -170,7 +172,7 @@ private fun ColorFilterChip(name: String, hex: Long, selected: Boolean, onClick:
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 fontWeight = if (selected) FontWeight.W600 else FontWeight.W500,
-                color = if (selected) Color.White else Ink,
+                color = if (selected) OnInk else Ink,
             ),
         )
     }

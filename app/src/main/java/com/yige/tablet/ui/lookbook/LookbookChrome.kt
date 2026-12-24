@@ -1,7 +1,10 @@
 package com.yige.tablet.ui.lookbook
 
+import android.app.Activity
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -22,16 +25,28 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.yige.tablet.ui.components.FloatingCapsule
 import com.yige.tablet.ui.components.GarmentImage
 import com.yige.tablet.ui.components.GroupContainer
@@ -44,6 +59,7 @@ import com.yige.tablet.ui.components.YigeIcon
 import com.yige.tablet.ui.icons.YigeIcons
 import com.yige.tablet.ui.theme.AmountStyle
 import com.yige.tablet.ui.theme.ButtonShape
+import com.yige.tablet.ui.theme.Card
 import com.yige.tablet.ui.theme.CardShape
 import com.yige.tablet.ui.theme.DangerText
 import com.yige.tablet.ui.theme.Dimens
@@ -51,10 +67,13 @@ import com.yige.tablet.ui.theme.FillGray
 import com.yige.tablet.ui.theme.Ink
 import com.yige.tablet.ui.theme.Ink2
 import com.yige.tablet.ui.theme.Ink3
+import com.yige.tablet.ui.theme.Ink4
 import com.yige.tablet.ui.theme.NumberStyle
 import com.yige.tablet.ui.theme.PageBg
 import com.yige.tablet.ui.theme.YigeSans
 import com.yige.tablet.util.Formats
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 internal val defaultGarmentKeys = listOf(
     "cardigan", "camisole", "jeans", "sneaker", "skirt", "chunky",
@@ -86,7 +105,7 @@ internal fun LookbookBottomBar(
                     modifier = Modifier
                         .height(28.dp)
                         .clip(ButtonShape)
-                        .background(Color.White)
+                        .background(Card)
                         .clickable { onPieceClick(piece) }
                         .padding(start = 4.dp, end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -173,7 +192,18 @@ internal fun CartPopover(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val total = controller.cart.sumOf { it.price }
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1600)
+            copied = false
+        }
+    }
+    val summary = summarizeCart(controller.cart, options.looks, options.bundleDiscount)
+    val pct = (options.bundleDiscount * 100).roundToInt()
+    val exportText = cartExportText(controller.cart, options.looks, options.currency, options.bundleDiscount)
     Column(
         modifier = modifier
             .width(300.dp)
@@ -215,15 +245,61 @@ internal fun CartPopover(
                     }
                     Hairline()
                 }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("小计", style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, color = Ink2), modifier = Modifier.weight(1f))
+                    Text(Formats.price(options.currency, summary.subtotal), style = NumberStyle.copy(fontSize = 12.sp, color = Ink2))
+                }
+                if (pct > 0) {
+                    Hairline()
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (summary.discountedLookNames.isEmpty()) "整套优惠"
+                            else "整套优惠 -$pct%（${summary.discountedLookNames.joinToString("、")}）",
+                            style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, color = if (summary.discountedLookNames.isEmpty()) Ink3 else Ink2),
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                        )
+                        if (summary.discount > 0.0) {
+                            Text("-${Formats.price(options.currency, summary.discount)}", style = NumberStyle.copy(fontSize = 12.sp, color = DangerText))
+                        } else {
+                            Text("同套齐全立减 $pct%", style = NumberStyle.copy(fontSize = 11.sp, color = Ink3))
+                        }
+                    }
+                }
+                Hairline()
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("合计", style = TextStyle(fontFamily = YigeSans, fontSize = 13.sp, color = Ink2), modifier = Modifier.weight(1f))
-                    Text(Formats.price(options.currency, total), style = AmountStyle)
+                    Text(Formats.price(options.currency, summary.total), style = AmountStyle)
                 }
             }
         }
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextActionButton("清空", onClick = { controller.clearCart() }, danger = true)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextActionButton(
+                label = if (copied) "已复制" else "复制清单",
+                onClick = {
+                    clipboard.setText(AnnotatedString(exportText))
+                    copied = true
+                },
+                prominent = true,
+                enabled = controller.cart.isNotEmpty(),
+            )
+            Spacer(Modifier.width(8.dp))
+            TextActionButton(
+                label = "分享",
+                onClick = {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, exportText)
+                    }
+                    val chooser = Intent.createChooser(send, "分享购物袋清单")
+                    if (context !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(chooser) }
+                },
+                enabled = controller.cart.isNotEmpty(),
+            )
+            Spacer(Modifier.weight(1f))
+            TextActionButton("清空", onClick = { controller.clearCart() }, danger = true, enabled = controller.cart.isNotEmpty())
         }
     }
 }
@@ -237,6 +313,10 @@ internal fun IndexPanel(
     modifier: Modifier = Modifier,
 ) {
     if (!controller.panel) return
+    val rowHeight = 48.dp
+    val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
+    var dragIndex by remember { mutableStateOf(-1) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
     Row(
         modifier = modifier
             .fillMaxSize()
@@ -263,15 +343,29 @@ internal fun IndexPanel(
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     options.looks.forEachIndexed { index, look ->
                         val selected = index == controller.active
+                        val dragging = dragIndex == index
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(if (selected) FillGray else Color.Transparent)
+                                .height(rowHeight)
+                                .graphicsLayer {
+                                    translationY = if (dragging) dragOffset else 0f
+                                    shape = CardShape
+                                    shadowElevation = if (dragging) 8.dp.toPx() else 0f
+                                }
+                                .zIndex(if (dragging) 1f else 0f)
+                                .background(
+                                    when {
+                                        dragging -> Card
+                                        selected -> FillGray
+                                        else -> Color.Transparent
+                                    }
+                                )
                                 .clickable {
                                     controller.goTo(index)
                                     controller.closePanel()
                                 }
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                                .padding(start = 16.dp, end = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text((index + 1).toString().padStart(2, '0'), style = NumberStyle.copy(fontSize = 12.sp, lineHeight = 16.sp, color = Ink3), modifier = Modifier.width(28.dp))
@@ -279,6 +373,7 @@ internal fun IndexPanel(
                                 look.name,
                                 style = TextStyle(fontFamily = YigeSans, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = if (selected) FontWeight.W600 else FontWeight.W400, color = Ink),
                                 modifier = Modifier.weight(1f),
+                                maxLines = 1,
                             )
                             if (look.pieces.isEmpty()) {
                                 Text("自建人物", style = NumberStyle.copy(fontSize = 11.sp, lineHeight = 13.sp, color = Ink3))
@@ -287,6 +382,39 @@ internal fun IndexPanel(
                                     Text("${look.pieces.size} 件", style = NumberStyle.copy(fontSize = 11.sp, lineHeight = 13.sp, color = Ink3))
                                     Text(Formats.price(options.currency, look.pieces.sumOf { it.price }), style = NumberStyle.copy(fontSize = 13.sp, lineHeight = 15.sp, color = Ink))
                                 }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 34.dp, height = rowHeight)
+                                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                                    .pointerInput(options.looks.size, index) {
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                dragIndex = index
+                                                dragOffset = 0f
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                val min = -index * rowPx
+                                                val max = (options.looks.lastIndex - index) * rowPx
+                                                dragOffset = (dragOffset + dragAmount.y).coerceIn(min, max)
+                                            },
+                                            onDragEnd = {
+                                                val target = (index + (dragOffset / rowPx).roundToInt())
+                                                    .coerceIn(0, options.looks.lastIndex)
+                                                dragIndex = -1
+                                                dragOffset = 0f
+                                                if (target != index) options.onReorderLooks(index, target)
+                                            },
+                                            onDragCancel = {
+                                                dragIndex = -1
+                                                dragOffset = 0f
+                                            },
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                YigeIcon(YigeIcons.DragHandle, tint = if (dragging) Ink else Ink4, size = 16.dp, contentDescription = "拖动调整顺序")
                             }
                         }
                         Hairline(startIndent = 44.dp)

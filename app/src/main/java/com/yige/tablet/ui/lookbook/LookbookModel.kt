@@ -1,6 +1,8 @@
 package com.yige.tablet.ui.lookbook
 
 import com.yige.tablet.data.db.ItemEntity
+import com.yige.tablet.util.Formats
+import kotlin.math.roundToInt
 
 /**
  * 环形陈列组件的数据模型。
@@ -69,6 +71,60 @@ fun kindLabel(kind: String?): String = when (kind) {
 
 /** 兼容旧版购物袋里持久化的英文尺码 */
 fun sizeLabel(size: String): String = if (size.equals("One size", ignoreCase = true)) "均码" else size
+
+/** 购物袋金额汇总：小计、整套优惠与合计；一套造型的全部单品都在购物袋里时按 bundleDiscount 立减 */
+internal data class CartSummary(
+    val subtotal: Double,
+    val discount: Double,
+    val total: Double,
+    val discountedLookNames: List<String>,
+)
+
+internal fun summarizeCart(cart: List<CartEntry>, looks: List<Look>, bundleDiscount: Float): CartSummary {
+    val subtotal = cart.sumOf { it.price }
+    val rate = bundleDiscount.toDouble().coerceIn(0.0, 1.0)
+    val discountedLookIds = mutableSetOf<String>()
+    val names = mutableListOf<String>()
+    looks.filter { it.pieces.isNotEmpty() }.forEach { look ->
+        val pieceIds = look.pieces.map { it.id }.toSet()
+        val entries = cart.filter { it.lookId == look.id }
+        if (entries.isNotEmpty() && entries.map { it.pieceId }.toSet().containsAll(pieceIds)) {
+            discountedLookIds.add(look.id)
+            val name = entries.first().lookName.ifBlank { look.name }
+            if (name.isNotBlank() && names.none { it == name }) names.add(name)
+        }
+    }
+    val discount = roundMoney(cart.filter { it.lookId in discountedLookIds }.sumOf { it.price } * rate)
+    return CartSummary(
+        subtotal = roundMoney(subtotal),
+        discount = discount,
+        total = roundMoney(subtotal - discount),
+        discountedLookNames = names,
+    )
+}
+
+internal fun roundMoney(value: Double): Double = (value * 100.0).roundToInt() / 100.0
+
+/** 复制 / 分享用的纯文本购物袋清单（含折扣明细） */
+internal fun cartExportText(cart: List<CartEntry>, looks: List<Look>, currency: String, bundleDiscount: Float): String {
+    val summary = summarizeCart(cart, looks, bundleDiscount)
+    val pct = (bundleDiscount * 100f).roundToInt()
+    val lines = mutableListOf<String>()
+    lines.add("衣格 YIGE · 购物袋清单")
+    cart.forEach { entry ->
+        lines.add("· ${entry.pieceName}（${entry.lookName} · ${sizeLabel(entry.size)}） ${Formats.price(currency, entry.price)}")
+    }
+    lines.add("小计 ${Formats.price(currency, summary.subtotal)}")
+    if (pct > 0) {
+        if (summary.discountedLookNames.isNotEmpty()) {
+            lines.add("整套优惠 -$pct%（${summary.discountedLookNames.joinToString("、")}） -${Formats.price(currency, summary.discount)}")
+        } else {
+            lines.add("整套优惠：同一套造型单品齐全立减 $pct%")
+        }
+    }
+    lines.add("合计 ${Formats.price(currency, summary.total)}")
+    return lines.joinToString("\n")
+}
 
 private fun piece(id: String, itemId: String, name: String, price: Double, kind: String, hx: Float, hy: Float, sizes: List<String>? = null) =
     LookPiece(

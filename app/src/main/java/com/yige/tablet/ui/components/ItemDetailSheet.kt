@@ -22,6 +22,7 @@ import com.yige.tablet.ui.theme.Ink
 import com.yige.tablet.ui.theme.InnerShape
 import com.yige.tablet.ui.theme.YigeSans
 import com.yige.tablet.util.Formats
+import com.yige.tablet.util.costPerWear
 
 private val categoryZhGlobal = mapOf(
     "tops" to "上衣",
@@ -69,6 +70,16 @@ fun ItemDetailSheet(
             ListRow("主色", value = item.colorName)
             Hairline()
             ListRow("穿着次数", value = "穿过 ${item.timesWorn} 次")
+            Hairline()
+            val perWear = costPerWear(item.price, item.timesWorn)
+            ListRow(
+                "单次成本",
+                value = when {
+                    perWear != null -> "${Formats.price(currency, perWear)} / 次"
+                    item.price <= 0 -> "未设置价格"
+                    else -> "还没穿过"
+                },
+            )
             Hairline()
             ListRow("最近一次", value = lastWornDate)
         }

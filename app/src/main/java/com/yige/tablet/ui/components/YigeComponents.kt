@@ -53,6 +53,7 @@ import com.yige.tablet.ui.theme.Ink2
 import com.yige.tablet.ui.theme.Ink3
 import com.yige.tablet.ui.theme.Ink4
 import com.yige.tablet.ui.theme.LineColor
+import com.yige.tablet.ui.theme.OnInk
 import com.yige.tablet.ui.theme.SectionHeaderStyle
 import com.yige.tablet.ui.theme.YigeSans
 
@@ -246,7 +247,7 @@ fun PrimaryButton(
     ) {
         Text(
             text = text,
-            style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, fontWeight = FontWeight.W600, color = if (enabled) Color.White else Ink3),
+            style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, fontWeight = FontWeight.W600, color = if (enabled) OnInk else Ink3),
         )
     }
 }
@@ -340,7 +341,7 @@ fun YigeChip(
             style = TextStyle(
                 fontFamily = YigeSans, fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.W600 else FontWeight.W500,
-                color = if (selected) Color.White else Ink,
+                color = if (selected) OnInk else Ink,
             ),
         )
     }
@@ -418,7 +419,7 @@ fun IosSwitch(
                 .padding(start = thumbOffset)
                 .size(Dimens.SwitchThumb)
                 .clip(CircleShape)
-                .background(Color.White),
+                .background(Card),
         )
     }
 }
@@ -476,7 +477,7 @@ fun SegmentedCapsule(
         modifier = modifier
             .height(28.dp)
             .clip(ButtonShape)
-            .background(Color.White)
+            .background(Card)
             .padding(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

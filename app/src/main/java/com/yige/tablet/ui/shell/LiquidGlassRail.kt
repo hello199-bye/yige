@@ -74,6 +74,7 @@ import com.yige.tablet.ui.theme.Ink
 import com.yige.tablet.ui.theme.Ink2
 import com.yige.tablet.ui.theme.Ink3
 import com.yige.tablet.ui.theme.YigeSans
+import com.yige.tablet.ui.theme.isYigeDark
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -92,9 +93,12 @@ internal object RailGlassSpec {
     const val PressedContentScale = 1.2f
 }
 
-private val RailContainerColor = Color(0xFFFAFAFA).copy(alpha = 0.5f)
-private val RailIndicatorColor = Color.Black.copy(alpha = 0.1f)
-private val RailAccent = Ink
+private val RailContainerColor: Color
+    get() = if (isYigeDark) Color(0xFF1C2421).copy(alpha = 0.62f) else Color(0xFFFAFAFA).copy(alpha = 0.5f)
+private val RailIndicatorColor: Color
+    get() = if (isYigeDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f)
+private val RailAccent: Color
+    get() = Ink
 
 /**
  * 液态玻璃左侧任务栏（Kyant backdrop 垂直版）：
@@ -326,7 +330,10 @@ internal fun YigeRail(
                             onDrawSurface = {
                                 val progress = press.value
                                 drawRect(RailIndicatorColor, alpha = 1f - progress)
-                                drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                                drawRect(
+                                    if (isYigeDark) Color.White.copy(alpha = 0.05f * progress)
+                                    else Color.Black.copy(alpha = 0.03f * progress),
+                                )
                             },
                         )
                         .fillMaxWidth()

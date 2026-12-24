@@ -46,6 +46,7 @@ import com.yige.tablet.ui.components.GarmentImage
 import com.yige.tablet.ui.components.GarmentVectors
 import com.yige.tablet.ui.components.GroupContainer
 import com.yige.tablet.ui.components.Hairline
+import com.yige.tablet.ui.components.IconButton
 import com.yige.tablet.ui.components.PrimaryButton
 import com.yige.tablet.ui.components.SecondaryButton
 import com.yige.tablet.ui.components.TextActionButton
@@ -53,6 +54,7 @@ import com.yige.tablet.ui.components.YigeChip
 import com.yige.tablet.ui.components.YigeIcon
 import com.yige.tablet.ui.icons.YigeIcons
 import com.yige.tablet.ui.theme.AmountStyle
+import com.yige.tablet.ui.theme.Card
 import com.yige.tablet.ui.theme.DangerText
 import com.yige.tablet.ui.theme.DialogShape
 import com.yige.tablet.ui.theme.Dimens
@@ -62,6 +64,7 @@ import com.yige.tablet.ui.theme.Ink2
 import com.yige.tablet.ui.theme.Ink3
 import com.yige.tablet.ui.theme.Ink4
 import com.yige.tablet.ui.theme.NumberStyle
+import com.yige.tablet.ui.theme.OnInk
 import com.yige.tablet.ui.theme.PageBg
 import com.yige.tablet.ui.theme.YigeSans
 import com.yige.tablet.util.Formats
@@ -104,8 +107,8 @@ internal fun LookbookDetailPanel(
     val currency = options.currency
     val hasPieces = look.pieces.isNotEmpty()
     val subtotal = look.pieces.sumOf { it.price }
-    val discount = subtotal * options.bundleDiscount
-    val total = subtotal - discount
+    val discount = roundMoney(subtotal * options.bundleDiscount)
+    val total = roundMoney(subtotal - discount)
     var hint by remember(look.id) { mutableStateOf<String?>(null) }
     var confirmDelete by remember(look.id) { mutableStateOf(false) }
     var renameOpen by remember(look.id) { mutableStateOf(false) }
@@ -217,7 +220,7 @@ internal fun LookbookDetailPanel(
                                                 .padding(horizontal = 12.dp),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Text(size, style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, fontWeight = if (selected) FontWeight.W600 else FontWeight.W500, color = if (selected) Color.White else Ink))
+                                            Text(size, style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, fontWeight = if (selected) FontWeight.W600 else FontWeight.W500, color = if (selected) OnInk else Ink))
                                         }
                                     }
                                 }
@@ -393,26 +396,37 @@ private fun RenameFigureDialog(currentName: String, onConfirm: (String) -> Unit,
                     style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 16.sp, color = Ink3),
                 )
                 Spacer(Modifier.height(12.dp))
-                Box(
+                Row(
                     Modifier
                         .fillMaxWidth()
                         .height(40.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White)
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.CenterStart,
+                        .background(Card)
+                        .padding(start = 12.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (input.isEmpty()) {
-                        Text("输入昵称", style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink4))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (input.isEmpty()) {
+                            Text("输入昵称", style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink4))
+                        }
+                        BasicTextField(
+                            value = input,
+                            onValueChange = { input = it.take(LOOK_NICKNAME_MAX_LENGTH) },
+                            singleLine = true,
+                            textStyle = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink),
+                            cursorBrush = SolidColor(Ink),
+                            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                        )
                     }
-                    BasicTextField(
-                        value = input,
-                        onValueChange = { input = it.take(LOOK_NICKNAME_MAX_LENGTH) },
-                        singleLine = true,
-                        textStyle = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink),
-                        cursorBrush = SolidColor(Ink),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                    )
+                    if (input.isNotEmpty()) {
+                        IconButton(
+                            icon = YigeIcons.Close,
+                            onClick = { input = "" },
+                            contentDescription = "清空昵称",
+                            tint = Ink3,
+                            size = 28.dp,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(

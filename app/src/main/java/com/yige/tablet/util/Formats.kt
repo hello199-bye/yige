@@ -47,3 +47,7 @@ object Formats {
 
     fun ymd(date: java.time.LocalDate): String = "%d.%02d.%02d".format(date.year, date.monthValue, date.dayOfMonth)
 }
+
+/** 单次穿着成本：未定价或未穿过时无意义，返回 null */
+fun costPerWear(price: Double, timesWorn: Int): Double? =
+    if (price <= 0.0 || timesWorn <= 0) null else price / timesWorn

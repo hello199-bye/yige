@@ -48,6 +48,18 @@ interface ItemDao {
     @Query("UPDATE items SET timesWorn = timesWorn + 1 WHERE id = :id")
     suspend fun incrementWear(id: String)
 
+    @Query("UPDATE items SET timesWorn = timesWorn + 1 WHERE id IN (:ids)")
+    suspend fun incrementWearAll(ids: List<String>)
+
+    @Query("UPDATE items SET category = :category WHERE id IN (:ids)")
+    suspend fun updateCategory(ids: List<String>, category: String)
+
+    @Query("UPDATE items SET price = :price WHERE id IN (:ids)")
+    suspend fun updatePrice(ids: List<String>, price: Double)
+
+    @Query("DELETE FROM items WHERE id IN (:ids)")
+    suspend fun deleteAll(ids: List<String>)
+
     @Query("SELECT COUNT(*) FROM items")
     suspend fun count(): Int
 }
@@ -99,6 +111,9 @@ interface OutfitDao {
 
     @Query("DELETE FROM outfit_items WHERE outfitId = :outfitId")
     suspend fun deleteLinks(outfitId: String)
+
+    @Query("DELETE FROM outfit_items WHERE itemId IN (:itemIds)")
+    suspend fun deleteLinksByItems(itemIds: List<String>)
 
     @Query("SELECT itemId FROM outfit_items WHERE outfitId = :outfitId")
     suspend fun itemIdsOf(outfitId: String): List<String>

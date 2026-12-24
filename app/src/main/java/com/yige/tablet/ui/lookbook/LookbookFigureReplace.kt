@@ -37,6 +37,7 @@ import com.yige.tablet.data.cutout.PersonCutout
 import com.yige.tablet.ui.components.PrimaryButton
 import com.yige.tablet.ui.components.SecondaryButton
 import com.yige.tablet.ui.components.TextActionButton
+import com.yige.tablet.ui.theme.Card
 import com.yige.tablet.ui.theme.DialogShape
 import com.yige.tablet.ui.theme.Ink
 import com.yige.tablet.ui.theme.Ink2
@@ -174,7 +175,7 @@ internal fun CutoutPreviewDialog(
 @Composable
 private fun PreviewCard(state: CutoutUiState.Ready, modifier: Modifier = Modifier) {
     Box(
-        modifier = modifier.clip(RoundedCornerShape(12.dp)).background(Color.White),
+        modifier = modifier.clip(RoundedCornerShape(12.dp)).background(Card),
         contentAlignment = Alignment.Center,
     ) {
         Image(
