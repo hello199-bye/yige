@@ -122,7 +122,10 @@ fun DiaryScreen(
     var selectedId by remember { mutableStateOf<String?>(null) }
     var sheetOpen by remember { mutableStateOf(false) }
     val selected = outfits.firstOrNull { it.id == selectedId } ?: outfits.firstOrNull()
-    val generated = selected?.let { figures[it.id]?.framesJson?.isNotBlank() == true } ?: false
+    val selectedFrames = remember(selected?.id, figures) {
+        Figure360.parseFrames(selected?.let { figures[it.id]?.framesJson })
+    }
+    val generated = selectedFrames.isNotEmpty()
 
     // 生成结束时提示一次
     var prevGenerating by remember { mutableStateOf(false) }
@@ -154,6 +157,7 @@ fun DiaryScreen(
                 ) {
                     DiaryDetail(
                         outfit = selected,
+                        frames = selectedFrames,
                         generated = generated,
                         generating = vm.generating,
                         progress = vm.generatingProgress,
@@ -183,6 +187,7 @@ fun DiaryScreen(
                             Column(Modifier.verticalScroll(rememberScrollState())) {
                                 DiaryDetail(
                                     outfit = selected,
+                                    frames = selectedFrames,
                                     generated = generated,
                                     generating = vm.generating,
                                     progress = vm.generatingProgress,
@@ -306,6 +311,7 @@ private fun OutfitRow(
 @Composable
 private fun DiaryDetail(
     outfit: OutfitWithItems,
+    frames: List<String>,
     generated: Boolean,
     generating: Boolean,
     progress: Float,
@@ -323,7 +329,7 @@ private fun DiaryDetail(
     )
 
     Column(Modifier.fillMaxWidth()) {
-        FigurePreview(outfit = outfit, backgroundColor = previewBg, modifier = Modifier.fillMaxWidth().height(previewHeight))
+        FigurePreview(outfit = outfit, backgroundColor = previewBg, frames = frames, modifier = Modifier.fillMaxWidth().height(previewHeight))
 
         SectionHeader("配色")
         GroupContainer(Modifier.fillMaxWidth()) {
