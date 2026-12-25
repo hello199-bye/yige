@@ -120,4 +120,20 @@ class LookbookControllerTest {
         assertEquals("长款针织开衫", c.cart[2].pieceName)
         assertEquals(108.0, c.cart[2].price, 0.0)
     }
+
+    @Test
+    fun syncCart_refreshesLookNameAfterRename() {
+        val c = LookbookController()
+        c.restoreCart(
+            listOf(
+                CartEntry("look-1", "请勿打扰", "p1", "针织开衫", 132.0, "M"),
+                CartEntry("look-9", "慢时光", "p1", "长款针织开衫", 108.0, "M"),
+            ),
+        )
+        val renamed = defaultLooks.first().copy(name = "周一通勤")
+        c.syncCart(listOf(renamed))
+        assertEquals("周一通勤", c.cart[0].lookName)
+        // 不在列表里的造型保留原名
+        assertEquals("慢时光", c.cart[1].lookName)
+    }
 }

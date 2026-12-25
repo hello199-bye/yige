@@ -2,6 +2,15 @@ package com.yige.tablet.ui.lookbook
 
 import com.yige.tablet.data.db.ItemEntity
 import com.yige.tablet.util.Formats
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.roundToInt
 
 /**
@@ -124,6 +133,43 @@ internal fun cartExportText(cart: List<CartEntry>, looks: List<Look>, currency: 
     }
     lines.add("合计 ${Formats.price(currency, summary.total)}")
     return lines.joinToString("\n")
+}
+
+/** 购物袋持久化（SettingsStore.cartJson）：重启后恢复上次未结算的单品与尺码 */
+internal fun encodeCart(cart: List<CartEntry>): String = buildJsonArray {
+    cart.forEach { e ->
+        add(
+            buildJsonObject {
+                put("lookId", JsonPrimitive(e.lookId))
+                put("lookName", JsonPrimitive(e.lookName))
+                put("pieceId", JsonPrimitive(e.pieceId))
+                put("pieceName", JsonPrimitive(e.pieceName))
+                put("price", JsonPrimitive(e.price))
+                put("size", JsonPrimitive(e.size))
+            }
+        )
+    }
+}.toString()
+
+internal fun parseCart(raw: String?): List<CartEntry> {
+    if (raw.isNullOrBlank()) return emptyList()
+    val array = runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return emptyList()
+    return array.mapNotNull { el ->
+        runCatching {
+            val o = el.jsonObject
+            val lookId = o["lookId"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            val pieceId = o["pieceId"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            if (lookId == null || pieceId == null) return@runCatching null
+            CartEntry(
+                lookId = lookId,
+                lookName = o["lookName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                pieceId = pieceId,
+                pieceName = o["pieceName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                price = runCatching { o["price"]?.jsonPrimitive?.double }.getOrNull() ?: 0.0,
+                size = o["size"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            )
+        }.getOrNull()
+    }
 }
 
 private fun piece(id: String, itemId: String, name: String, price: Double, kind: String, hx: Float, hy: Float, sizes: List<String>? = null) =

@@ -1,5 +1,6 @@
 package com.yige.tablet.ui.diary
 
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,8 +15,12 @@ import com.yige.tablet.data.prefs.encodeDiaryFilter
 import com.yige.tablet.data.repo.OutfitWithItems
 import com.yige.tablet.util.normalizeSeason
 import com.yige.tablet.util.seasonLabel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +28,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.ceil
@@ -147,7 +153,17 @@ class DiaryViewModel(private val container: AppContainer) : ViewModel() {
     var generatingProgress by mutableFloatStateOf(0f)
         private set
 
+    /** 正在生成 360° 形象的穿搭 id（进度条只显示给这一套） */
+    var generatingOutfitId by mutableStateOf<String?>(null)
+        private set
+
+    /** 最近一次生成完成的穿搭 id（图片流刷新前短暂兜底，避免完成瞬间重复触发或提示丢失） */
+    var lastCompletedOutfitId by mutableStateOf<String?>(null)
+        private set
+
     private var generateJob: Job? = null
+
+    fun isGenerating(outfitId: String): Boolean = generating && generatingOutfitId == outfitId
 
     init {
         // 恢复上次的筛选（季节 / 360° 形象 / 日期排序）
@@ -198,8 +214,10 @@ class DiaryViewModel(private val container: AppContainer) : ViewModel() {
     /** 「生成 360° 立体形象」：进度随机递增（ceil(random*18)，每 220ms 一次，≥100 完成） */
     fun generate360(outfit: OutfitWithItems) {
         val outfitId = outfit.id
-        if (generating || generated(outfitId)) return
+        if (generating || generated(outfitId) || lastCompletedOutfitId == outfitId) return
         generating = true
+        generatingOutfitId = outfitId
+        lastCompletedOutfitId = null
         generatingProgress = 0f
         generateJob?.cancel()
         generateJob = viewModelScope.launch {
@@ -210,25 +228,60 @@ class DiaryViewModel(private val container: AppContainer) : ViewModel() {
                 generatingProgress = progress.coerceAtMost(100f)
             }
             // 12 帧占位：同一张抠图重复 12 次（替换为真实 12 视角位图时改这里）
-            val frames = (1..12).joinToString(",", "[", "]") { "\"${outfit.outfit.figureImage}\"" }
-            container.figureRepository.save(
-                FigureEntity(
-                    id = "fig-$outfitId",
-                    outfitId = outfitId,
-                    cutoutPath = outfit.outfit.figureImage,
-                    photoPath = outfit.outfit.photoImage,
-                    framesJson = frames,
-                    createdAt = System.currentTimeMillis(),
+            val frames = buildJsonArray {
+                repeat(Figure360.FRAME_COUNT) { add(JsonPrimitive(outfit.outfit.figureImage)) }
+            }.toString()
+            // 生成期间这套穿搭可能已被删除：还在才写入形象
+            if (container.outfitRepository.getOutfit(outfitId) != null) {
+                container.figureRepository.save(
+                    FigureEntity(
+                        id = "fig-$outfitId",
+                        outfitId = outfitId,
+                        cutoutPath = outfit.outfit.figureImage,
+                        photoPath = outfit.outfit.photoImage,
+                        framesJson = frames,
+                        createdAt = System.currentTimeMillis(),
+                    )
                 )
-            )
+                lastCompletedOutfitId = outfitId
+            }
+            generatingOutfitId = null
             generating = false
         }
     }
 
+    /** 删除穿搭记录：同时移除 360° 形象与日记复制的图片文件（files/diary/outfit-<id>.png） */
     fun deleteOutfit(outfitId: String) {
         viewModelScope.launch {
+            if (generatingOutfitId == outfitId) {
+                generateJob?.cancel()
+                generating = false
+                generatingProgress = 0f
+                generatingOutfitId = null
+            }
+            if (lastCompletedOutfitId == outfitId) lastCompletedOutfitId = null
+            val outfit = container.outfitRepository.getOutfit(outfitId)?.outfit
             container.outfitRepository.delete(outfitId)
+            val diaryDir = File(container.appContext.filesDir, "diary")
+            val diaryDirPath = runCatching { diaryDir.canonicalPath }.getOrDefault(diaryDir.absolutePath)
+            val ownFiles = listOfNotNull(outfit?.figureImage, outfit?.photoImage)
+                .filter { it.startsWith("file:") }
+                .mapNotNull { uri -> runCatching { Uri.parse(uri).path }.getOrNull()?.let(::File) }
+                .filter { f -> runCatching { f.canonicalFile.parentFile?.path == diaryDirPath }.getOrDefault(false) && f.exists() }
+                .distinct()
+            if (ownFiles.isNotEmpty()) {
+                withContext(Dispatchers.IO) { ownFiles.forEach { runCatching { it.delete() } } }
+            }
         }
+    }
+
+    /** 重置数据后收尾：停止生成并清空生成状态 */
+    fun resetAfterDataWipe() {
+        generateJob?.cancel()
+        generating = false
+        generatingProgress = 0f
+        generatingOutfitId = null
+        lastCompletedOutfitId = null
     }
 
     companion object {

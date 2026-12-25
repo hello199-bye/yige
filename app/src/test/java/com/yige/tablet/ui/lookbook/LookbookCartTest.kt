@@ -121,4 +121,28 @@ class LookbookCartTest {
         assertTrue(!text.contains("整套优惠"))
         assertTrue(text.endsWith("合计 ¥260"))
     }
+
+    @Test
+    fun cartEncodingRoundTrips() {
+        val cart = listOf(
+            entry(lookA, lookA.pieces[0], "M"),
+            entry(lookB, lookB.pieces[1], "均码"),
+        )
+        assertEquals(cart, parseCart(encodeCart(cart)))
+        assertEquals(emptyList<CartEntry>(), parseCart(encodeCart(emptyList())))
+        assertEquals(emptyList<CartEntry>(), parseCart(null))
+        assertEquals(emptyList<CartEntry>(), parseCart(""))
+        assertEquals(emptyList<CartEntry>(), parseCart("not json"))
+        assertEquals(emptyList<CartEntry>(), parseCart("{}"))
+    }
+
+    @Test
+    fun cartParsingSkipsBrokenEntries() {
+        val raw = """[{"lookId":"look-1","lookName":"请勿打扰","pieceId":"p1","pieceName":"针织开衫","price":12.5,"size":"S"},{"lookId":"","pieceId":"p1"},{"pieceId":"p2"},42,{"lookId":"look-1","pieceId":"p9"}]"""
+        val parsed = parseCart(raw)
+        assertEquals(2, parsed.size)
+        assertEquals(CartEntry("look-1", "请勿打扰", "p1", "针织开衫", 12.5, "S"), parsed[0])
+        // 缺省字段给出安全默认值
+        assertEquals(CartEntry("look-1", "", "p9", "", 0.0, ""), parsed[1])
+    }
 }

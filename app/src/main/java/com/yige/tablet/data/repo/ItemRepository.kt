@@ -20,7 +20,13 @@ class ItemRepository(private val db: YigeDatabase) {
 
     suspend fun add(item: ItemEntity) = dao.upsert(item)
 
-    suspend fun delete(id: String) = dao.delete(id)
+    /** 删除单品时同步解除穿搭关联，避免 outfit_items 留下孤儿行 */
+    suspend fun delete(id: String) {
+        db.withTransaction {
+            db.outfitDao().deleteLinksByItems(listOf(id))
+            dao.delete(id)
+        }
+    }
 
     suspend fun deleteAll(ids: List<String>) {
         if (ids.isEmpty()) return

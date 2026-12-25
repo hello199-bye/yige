@@ -146,12 +146,24 @@ fun DiaryScreen(
     val selectedFrames = remember(selected?.id, figures) {
         Figure360.parseFrames(selected?.let { figures[it.id]?.framesJson })
     }
-    val generated = selectedFrames.isNotEmpty()
+    val generated = selectedFrames.isNotEmpty() || (selected != null && vm.lastCompletedOutfitId == selected.id)
+    // 进度只显示给正在生成的那一套；另一套正在生成时点按钮给出提示
+    val selectedGenerating = selected != null && vm.isGenerating(selected.id)
+    val onGenerate: () -> Unit = {
+        val target = selected
+        if (target != null) {
+            if (vm.generating && !vm.isGenerating(target.id)) {
+                toastHost.show("正在生成另一套的 360° 形象，请稍候")
+            } else {
+                vm.generate360(target)
+            }
+        }
+    }
 
     // 生成结束时提示一次
     var prevGenerating by remember { mutableStateOf(false) }
     LaunchedEffect(vm.generating) {
-        if (prevGenerating && !vm.generating && selected != null && vm.generated(selected.id)) {
+        if (prevGenerating && !vm.generating && selected != null && vm.lastCompletedOutfitId == selected.id) {
             toastHost.show("360° 形象已完成，可左右拖动查看")
         }
         prevGenerating = vm.generating
@@ -187,10 +199,10 @@ fun DiaryScreen(
                         stats = stats,
                         frames = selectedFrames,
                         generated = generated,
-                        generating = vm.generating,
+                        generating = selectedGenerating,
                         progress = vm.generatingProgress,
                         previewHeight = 260.dp,
-                        onGenerate = { vm.generate360(selected) },
+                        onGenerate = onGenerate,
                         onShare = { shareOutfit(selected) },
                         onDelete = { pendingDeleteOutfit = selected },
                         onItemClick = onItemClick,
@@ -220,10 +232,10 @@ fun DiaryScreen(
                                     stats = stats,
                                     frames = selectedFrames,
                                     generated = generated,
-                                    generating = vm.generating,
+                                    generating = selectedGenerating,
                                     progress = vm.generatingProgress,
                                     previewHeight = 300.dp,
-                                    onGenerate = { vm.generate360(selected) },
+                                    onGenerate = onGenerate,
                                     onShare = { shareOutfit(selected) },
                                     onDelete = { pendingDeleteOutfit = selected },
                                     onItemClick = onItemClick,

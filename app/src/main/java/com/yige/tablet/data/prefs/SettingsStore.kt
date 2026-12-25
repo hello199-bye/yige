@@ -437,6 +437,22 @@ class SettingsStore(private val context: Context) {
         it[Keys.lookOrder] = ids.joinToString(",")
     }
 
+    /** 重置用户数据：清空购物袋、陈列自定义、试穿历史与筛选记忆，保留外观 / 货币 / AI / 个人资料 */
+    suspend fun resetUserData() = context.settingsDataStore.edit { p ->
+        p.remove(Keys.cartJson)
+        p.remove(Keys.customLookIds)
+        p.remove(Keys.deletedLookIds)
+        p.remove(Keys.addedLooks)
+        p.remove(Keys.pieceLinks)
+        p.remove(Keys.lookNicknames)
+        p.remove(Keys.lookOrder)
+        p.remove(Keys.lookbookActive)
+        p.remove(Keys.fitHistory)
+        p.remove(Keys.closetFilter)
+        p.remove(Keys.diaryFilter)
+        p.remove(Keys.fitFilter)
+    }
+
     /** 系统「开发者选项 → 动画时长」为 0 时视作减动效 */
     fun systemAnimationsDisabled(): Boolean = runCatching {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE) == 0f

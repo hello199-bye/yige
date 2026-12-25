@@ -103,6 +103,7 @@ import com.yige.tablet.data.prefs.AUTOPLAY_INTERVAL_OPTIONS
 import com.yige.tablet.data.prefs.ExtraLook
 import com.yige.tablet.data.prefs.FontScaleOption
 import com.yige.tablet.data.prefs.ThemeMode
+import com.yige.tablet.data.prefs.YigeSettings
 import com.yige.tablet.data.prefs.resolveDark
 import com.yige.tablet.data.update.ApkInstaller
 import com.yige.tablet.data.update.GitHubUpdater
@@ -143,6 +144,8 @@ import com.yige.tablet.ui.lookbook.LookView
 import com.yige.tablet.ui.lookbook.MAX_LOOKS
 import com.yige.tablet.ui.lookbook.ModelRingLookbook
 import com.yige.tablet.ui.lookbook.defaultLooks
+import com.yige.tablet.ui.lookbook.encodeCart
+import com.yige.tablet.ui.lookbook.parseCart
 import com.yige.tablet.ui.lookbook.pieceKey
 import com.yige.tablet.ui.lookbook.resolveLooks
 import com.yige.tablet.ui.theme.ButtonShape
@@ -202,11 +205,14 @@ fun YigeShell(container: AppContainer) {
     var searchFocusRequest by remember { mutableIntStateOf(0) }
     var pendingFitItemIds by remember { mutableStateOf<List<String>>(emptyList()) }
     val lookbookController = remember { LookbookController() }
-    var lookbookActiveRestored by remember { mutableStateOf(false) }
+    var lookbookRestored by remember { mutableStateOf(false) }
     var pendingActiveLookId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val railBackdrop = rememberLayerBackdrop()
-    val settings by container.settingsStore.settings.collectAsState(initial = com.yige.tablet.data.prefs.YigeSettings())
+    // 首帧先用占位设置渲染，真实 DataStore 值到达后（settingsState != null）再做依赖偏好的恢复动作
+    val settingsState by container.settingsStore.settings.collectAsState(initial = null)
+    val fallbackSettings = remember { YigeSettings() }
+    val settings = settingsState ?: fallbackSettings
     val darkTheme = resolveDark(settings.themeMode, isSystemInDarkTheme())
     // 与各页面共用同一 ViewModel 实例（Activity 级），顶部筛选面板改的就是页面正在用的条件
     val closetVm: ClosetViewModel = viewModel(factory = ClosetViewModel.factory(container))
@@ -470,14 +476,26 @@ fun YigeShell(container: AppContainer) {
         if (sharedPending != null) currentView = YigeView.CLOSET
     }
 
-    LaunchedEffect(settings.lookbookActive) {
-        if (!lookbookActiveRestored) {
-            lookbookActiveRestored = true
-            lookbookController.goTo(settings.lookbookActive)
+    // 真实设置读到后恢复上次停留的人物与购物袋；恢复完成前不回写，避免占位默认值覆盖已存数据
+    LaunchedEffect(settingsState) {
+        val loaded = settingsState ?: return@LaunchedEffect
+        if (!lookbookRestored) {
+            lookbookController.goTo(loaded.lookbookActive)
+            val validLookIds = buildSet {
+                addAll(defaultLooks.map { it.id })
+                addAll(loaded.addedLooks.map { it.id })
+                removeAll(loaded.deletedLookIds)
+            }
+            val restoredCart = parseCart(loaded.cartJson).filter { it.lookId in validLookIds }
+            if (restoredCart.isNotEmpty()) lookbookController.restoreCart(restoredCart)
+            lookbookRestored = true
         }
     }
     LaunchedEffect(lookbookController.active) {
-        container.settingsStore.setLookbookActive(lookbookController.active)
+        if (lookbookRestored) container.settingsStore.setLookbookActive(lookbookController.active)
+    }
+    LaunchedEffect(lookbookController.cart, lookbookRestored) {
+        if (lookbookRestored) container.settingsStore.setCartJson(encodeCart(lookbookController.cart))
     }
 
     // 切换页面时收起更多菜单；离开陈列页时收起购物袋
@@ -717,6 +735,7 @@ fun YigeShell(container: AppContainer) {
                                             lookbookController.onLookRemoved(idx, look.id)
                                             val isDefault = defaultLooks.any { it.id == look.id }
                                             scope.launch {
+                                                container.settingsStore.clearLookNickname(look.id)
                                                 if (isDefault) {
                                                     container.settingsStore.addDeletedLookId(look.id)
                                                     container.settingsStore.removeCustomLookId(look.id)
@@ -840,6 +859,33 @@ fun YigeShell(container: AppContainer) {
         }
     }
 
+    // 重置数据：清空数据库并重新种子 + 清理用户文件与陈列/试穿/筛选持久化，再复位内存状态
+    val resetAllData: () -> Unit = {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    container.database.clearAllTables()
+                    Seed.seedIfEmpty(container.database)
+                }
+                listOf("diary", "results", "fit_inputs", "closet", "looks", "thumbs").forEach { dir ->
+                    runCatching { File(appContext.filesDir, dir).listFiles()?.forEach { it.deleteRecursively() } }
+                }
+            }
+            container.settingsStore.resetUserData()
+            lookbookController.clearCart()
+            lookbookController.goTo(0)
+            closetVm.clearSelection()
+            closetVm.discardPendingImage()
+            closetVm.resetAllFilters()
+            diaryVm.resetFilter()
+            diaryVm.resetAfterDataWipe()
+            fitVm.selectSeasonFilter(null)
+            fitVm.resetAfterDataWipe()
+            lookImageRevision++
+            toastHost.show("数据已重置")
+        }
+    }
+
     if (settingsOpen) {
         SettingsSheet(
             container = container,
@@ -850,6 +896,7 @@ fun YigeShell(container: AppContainer) {
             onDownloadUpdate = downloadUpdate,
             onInstallUpdate = installApk,
             onOpenUrl = openReleaseUrl,
+            onResetData = resetAllData,
         )
     }
 
@@ -1102,6 +1149,7 @@ private fun SettingsSheet(
     onDownloadUpdate: (GitHubUpdater.Release) -> Unit,
     onInstallUpdate: (File) -> Unit,
     onOpenUrl: (String) -> Unit,
+    onResetData: () -> Unit,
 ) {
     val settings by container.settingsStore.settings.collectAsState(initial = com.yige.tablet.data.prefs.YigeSettings())
     val scope = rememberCoroutineScope()
@@ -1385,19 +1433,11 @@ private fun SettingsSheet(
     if (confirmResetOpen) {
         YigeConfirmDialog(
             title = "重置数据",
-            message = "将清空衣橱单品、穿搭日记与 360° 形象，并恢复初始示例数据；此操作不可恢复。",
+            message = "将清空衣橱单品、穿搭日记、试穿历史与自建人物（含相关图片），并恢复初始示例数据；此操作不可恢复。",
             confirmLabel = "重置",
             onConfirm = {
                 confirmResetOpen = false
-                scope.launch {
-                    withContext(Dispatchers.IO) {
-                        runCatching {
-                            container.database.clearAllTables()
-                            Seed.seedIfEmpty(container.database)
-                        }
-                    }
-                    toastHost.show("数据已重置")
-                }
+                onResetData()
             },
             onCancel = { confirmResetOpen = false },
         )

@@ -183,14 +183,15 @@ class LookbookController(initialActive: Int = 0) {
         cart = entries
     }
 
-    /** 衣橱里名称 / 价格调整后，刷新购物袋里已有条目的名称与单价（按 lookId + pieceId 匹配） */
+    /** 衣橱里名称 / 价格或人物昵称调整后，刷新购物袋里已有条目的单品名、单价与人物名（按 lookId + pieceId 匹配） */
     fun syncCart(looks: List<Look>) {
         if (cart.isEmpty()) return
-        val byKey = looks.flatMap { look -> look.pieces.map { (look.id to it.id) to it } }.toMap()
+        val byLook = looks.associateBy { it.id }
         val updated = cart.map { entry ->
-            val piece = byKey[entry.lookId to entry.pieceId] ?: return@map entry
-            if (piece.name == entry.pieceName && piece.price == entry.price) entry
-            else entry.copy(pieceName = piece.name, price = piece.price)
+            val look = byLook[entry.lookId] ?: return@map entry
+            val piece = look.pieces.firstOrNull { it.id == entry.pieceId } ?: return@map entry
+            if (piece.name == entry.pieceName && piece.price == entry.price && look.name == entry.lookName) entry
+            else entry.copy(lookName = look.name, pieceName = piece.name, price = piece.price)
         }
         if (updated != cart) cart = updated
     }

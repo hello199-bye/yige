@@ -140,7 +140,15 @@ class FitViewModel(private val container: AppContainer) : ViewModel() {
     fun setPendingItems(ids: List<String>) {
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            val items = container.database.itemDao().getItems(ids)
+            val byId = container.database.itemDao().getItems(ids).associateBy { it.id }
+            // IN 查询不保证顺序：按衣橱里点选的顺序重排，已删单品自动忽略
+            val items = ids.distinct().mapNotNull { byId[it] }
+            if (items.isEmpty()) {
+                toast("所选单品已不在衣橱中")
+                return@launch
+            }
+            // 从衣橱带来的单品覆盖当前搭配，取消「选择搭配」的高亮
+            selectedOutfitId = null
             fitItems = items
             toast("已从衣橱带入 ${items.size} 件单品")
         }
@@ -388,6 +396,17 @@ class FitViewModel(private val container: AppContainer) : ViewModel() {
             resetToReady()
             toast("已取消生成")
         }
+    }
+
+    /** 重置数据后收尾：取消生成、清空带入单品与当前结果，回到初始状态 */
+    fun resetAfterDataWipe() {
+        generateJob?.cancel()
+        fitItems = emptyList()
+        selectedOutfitId = null
+        lastPhoto = null
+        originalPhoto = null
+        diarySaved = false
+        phase = FitPhase.Idle
     }
 
     fun backToEdit() {

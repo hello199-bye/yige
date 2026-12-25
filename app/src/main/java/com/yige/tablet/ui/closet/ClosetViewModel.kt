@@ -401,6 +401,8 @@ class ClosetViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val imageName = container.itemRepository.get(id)?.imagePath
             container.itemRepository.delete(id)
+            // 多选里包含这件时同步移除，避免批量条继续把已删单品算作已选
+            selected = selected - id
             if (imageName != null) {
                 withContext(Dispatchers.IO) { GarmentImageStore.remove(container.appContext, imageName) }
             }
