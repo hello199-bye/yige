@@ -51,6 +51,7 @@ import com.yige.tablet.ui.theme.Ink4
 import com.yige.tablet.ui.theme.PageBg
 import com.yige.tablet.ui.theme.SheetShape
 import com.yige.tablet.ui.theme.YigeSans
+import com.yige.tablet.util.ToastHost
 
 /**
  * iOS 风格模态弹层：
@@ -66,6 +67,8 @@ fun IosModalSheet(
     cancelLabel: String? = null,
     onConfirm: (() -> Unit)? = null,
     scrollable: Boolean = true,
+    // 弹层是独立 Dialog 窗口，主窗口的 toast 会被弹层盖住；传入后在本窗口底部再渲染一份
+    toastHost: ToastHost? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(
@@ -152,6 +155,10 @@ fun IosModalSheet(
                         Spacer(Modifier.height(if (bottomSheet) 24.dp else 20.dp))
                     }
                 }
+            }
+
+            if (toastHost != null) {
+                toastHost.Host()
             }
         }
     }

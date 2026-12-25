@@ -42,9 +42,11 @@ class ToastHost {
     @Composable
     fun Host(modifier: Modifier = Modifier) {
         val currentVersion = version
+        // 弹层内的 Host 会随弹层反复挂载：只播挂载之后新触发的 toast，避免重播上一次的旧提示
+        val startVersion = remember { currentVersion }
         var visible by remember { mutableStateOf(false) }
         LaunchedEffect(currentVersion, message) {
-            if (message != null) {
+            if (message != null && currentVersion > startVersion) {
                 visible = true
                 delay(Motion.TOAST_MS)
                 visible = false

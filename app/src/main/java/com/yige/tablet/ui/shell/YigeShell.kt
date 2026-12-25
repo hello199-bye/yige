@@ -1159,10 +1159,14 @@ private fun SettingsSheet(
     var aiApiKey by remember(settings.aiApiKey) { mutableStateOf(settings.aiApiKey) }
     var aiBaseUrl by remember(settings.aiBaseUrl) { mutableStateOf(settings.aiBaseUrl) }
     var aiModel by remember(settings.aiModel) { mutableStateOf(settings.aiModel) }
+    // 弹层内联反馈：toast 渲染在主窗口，会被 Dialog 弹层遮住，保存结果必须直接显示在表单里
+    var aiErrorFields by remember { mutableStateOf(emptySet<String>()) }
+    var aiFeedback by remember { mutableStateOf<String?>(null) }
+    var aiFeedbackIsError by remember { mutableStateOf(false) }
     var currencyPickerOpen by remember { mutableStateOf(false) }
     var confirmResetOpen by remember { mutableStateOf(false) }
 
-    IosModalSheet(title = "设置", onDismiss = onDismiss, confirmLabel = "完成", onConfirm = onDismiss) {
+    IosModalSheet(title = "设置", onDismiss = onDismiss, confirmLabel = "完成", onConfirm = onDismiss, toastHost = toastHost) {
         Text(
             "显示与无障碍",
             style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, fontWeight = FontWeight.W600, color = Ink3),
@@ -1227,6 +1231,8 @@ private fun SettingsSheet(
                             selected = aiProvider == preset.id,
                             onClick = {
                                 aiProvider = preset.id
+                                aiErrorFields = emptySet()
+                                aiFeedback = null
                                 if (preset.id == ExternalAiClient.PROVIDER_OPENAI || preset.id == ExternalAiClient.PROVIDER_DEEPSEEK) {
                                     aiBaseUrl = preset.baseUrl
                                     aiModel = preset.model
@@ -1241,17 +1247,50 @@ private fun SettingsSheet(
                         ExternalAiClient.PROVIDER_LOCAL -> "使用本机模板补全，离线可用、不消耗额度。"
                         ExternalAiClient.PROVIDER_DEEPSEEK ->
                             "DeepSeek 官方接口目前为对话模型，不直接出图；如该地址/模型不支持图像编辑，会自动回退本机 AI 补全。也可填写支持 /images/edits 的中转地址。"
+                        ExternalAiClient.PROVIDER_CUSTOM ->
+                            "调用自定义的 OpenAI 兼容 /images/edits 图像编辑接口，API Key、Base URL、模型三项均需填写；失败时自动回退本机 AI 补全。"
                         else -> "调用 OpenAI 兼容的 /images/edits 图像编辑接口，把半身照扩图为全身照；失败时自动回退本机 AI 补全。"
                     },
                     style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 17.sp, color = Ink3),
                 )
                 if (aiProvider != ExternalAiClient.PROVIDER_LOCAL) {
                     Spacer(Modifier.height(10.dp))
-                    SettingsField(label = "API Key", value = aiApiKey, onValueChange = { aiApiKey = it.trim() }, placeholder = "sk-...", masked = true)
+                    SettingsField(
+                        label = "API Key",
+                        value = aiApiKey,
+                        onValueChange = {
+                            aiApiKey = it.trim()
+                            aiErrorFields = aiErrorFields - AiConfigValidator.FIELD_API_KEY
+                            if (aiFeedbackIsError) aiFeedback = null
+                        },
+                        placeholder = "例如：sk-...",
+                        masked = true,
+                        isError = AiConfigValidator.FIELD_API_KEY in aiErrorFields,
+                    )
                     Spacer(Modifier.height(8.dp))
-                    SettingsField(label = "Base URL", value = aiBaseUrl, onValueChange = { aiBaseUrl = it.trim() }, placeholder = "https://api.openai.com/v1")
+                    SettingsField(
+                        label = "Base URL",
+                        value = aiBaseUrl,
+                        onValueChange = {
+                            aiBaseUrl = it.trim()
+                            aiErrorFields = aiErrorFields - AiConfigValidator.FIELD_BASE_URL
+                            if (aiFeedbackIsError) aiFeedback = null
+                        },
+                        placeholder = "例如：https://api.openai.com/v1",
+                        isError = AiConfigValidator.FIELD_BASE_URL in aiErrorFields,
+                    )
                     Spacer(Modifier.height(8.dp))
-                    SettingsField(label = "模型", value = aiModel, onValueChange = { aiModel = it.trim() }, placeholder = "gpt-image-1")
+                    SettingsField(
+                        label = "模型",
+                        value = aiModel,
+                        onValueChange = {
+                            aiModel = it.trim()
+                            aiErrorFields = aiErrorFields - AiConfigValidator.FIELD_MODEL
+                            if (aiFeedbackIsError) aiFeedback = null
+                        },
+                        placeholder = "例如：gpt-image-1",
+                        isError = AiConfigValidator.FIELD_MODEL in aiErrorFields,
+                    )
                 }
                 Spacer(Modifier.height(10.dp))
                 PrimaryButton(
@@ -1261,11 +1300,22 @@ private fun SettingsSheet(
                         val key = aiApiKey.trim()
                         val base = aiBaseUrl.trim()
                         val model = aiModel.trim()
-                        if (provider != ExternalAiClient.PROVIDER_LOCAL && (key.isEmpty() || base.isEmpty() || model.isEmpty())) {
-                            toastHost.show("请填写完整的 API Key、Base URL 和模型")
+                        val error = AiConfigValidator.errorMessage(provider, key, base, model)
+                        if (error != null) {
+                            aiErrorFields = AiConfigValidator.invalidFields(provider, key, base, model)
+                            aiFeedback = error
+                            aiFeedbackIsError = true
                         } else {
+                            aiErrorFields = emptySet()
+                            aiFeedback = null
+                            aiFeedbackIsError = false
                             scope.launch {
                                 container.settingsStore.setAiConfig(provider, key, base, model)
+                                aiFeedback = if (provider == ExternalAiClient.PROVIDER_LOCAL) {
+                                    "已切换为本机 AI 补全"
+                                } else {
+                                    "已保存，补全全身时将使用：${AiConfigValidator.activeSummary(provider, key, base, model)}"
+                                }
                                 toastHost.show(
                                     if (provider == ExternalAiClient.PROVIDER_LOCAL) "已切换为本机 AI 补全"
                                     else "外部 AI 配置已保存"
@@ -1275,7 +1325,19 @@ private fun SettingsSheet(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(8.dp))
+                aiFeedback?.let { msg ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (aiFeedbackIsError) msg else "✓ $msg",
+                        style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.W500, color = if (aiFeedbackIsError) DangerText else Ink),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "当前生效：${AiConfigValidator.activeSummary(settings.aiProvider, settings.aiApiKey, settings.aiBaseUrl, settings.aiModel)}",
+                    style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, lineHeight = 16.sp, color = Ink3),
+                )
+                Spacer(Modifier.height(4.dp))
                 Text(
                     "· API Key 仅保存在本机，不会上传到其他服务器\n· 仅在替换人体图并识别为半身照时调用",
                     style = TextStyle(fontFamily = YigeSans, fontSize = 11.sp, lineHeight = 16.sp, color = Ink3),
@@ -1451,7 +1513,7 @@ private val currencyOptions = listOf(
     "£" to "英镑",
 )
 
-/** 设置项输入框：浅灰底圆角，可密码掩码 */
+/** 设置项输入框：浅灰底圆角，可密码掩码；校验未通过时红框高亮 */
 @Composable
 private fun SettingsField(
     label: String,
@@ -1459,10 +1521,20 @@ private fun SettingsField(
     onValueChange: (String) -> Unit,
     placeholder: String,
     masked: Boolean = false,
+    isError: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth()) {
-        Text(label, style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.W500, color = Ink2))
+        Text(
+            label,
+            style = TextStyle(
+                fontFamily = YigeSans,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.W500,
+                color = if (isError) DangerText else Ink2,
+            ),
+        )
         Spacer(Modifier.height(4.dp))
         BasicTextField(
             value = value,
@@ -1474,7 +1546,13 @@ private fun SettingsField(
             modifier = Modifier.fillMaxWidth(),
             decorationBox = { inner ->
                 Box(
-                    Modifier.fillMaxWidth().height(38.dp).clip(FieldShape).background(FillGray).padding(horizontal = 10.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .clip(FieldShape)
+                        .background(if (isError) DangerText.copy(alpha = 0.08f) else FillGray)
+                        .then(if (isError) Modifier.border(1.dp, DangerText, FieldShape) else Modifier)
+                        .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (value.isEmpty()) {
