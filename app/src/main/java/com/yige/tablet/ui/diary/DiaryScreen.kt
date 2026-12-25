@@ -283,27 +283,33 @@ private fun DiaryList(
     emptyAction: (@Composable () -> Unit)? = null,
 ) {
     if (outfits.isEmpty()) {
-        Column(
-            modifier = modifier.fillMaxSize().padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                emptyTitle,
-                style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink3),
-                textAlign = TextAlign.Center,
-            )
-            if (emptyHint != null) {
-                Spacer(Modifier.height(6.dp))
+        // 筛选结果为空时也保留顶部统计卡，下方再显示空状态与操作入口
+        Column(modifier = modifier.fillMaxSize()) {
+            Column(Modifier.padding(start = Dimens.PagePaddingH, end = Dimens.PagePaddingH, top = 4.dp)) {
+                DiaryStatsCard(stats)
+            }
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
                 Text(
-                    emptyHint,
-                    style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 18.sp, color = Ink3),
+                    emptyTitle,
+                    style = TextStyle(fontFamily = YigeSans, fontSize = 14.sp, color = Ink3),
                     textAlign = TextAlign.Center,
                 )
-            }
-            if (emptyAction != null) {
-                Spacer(Modifier.height(12.dp))
-                emptyAction()
+                if (emptyHint != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        emptyHint,
+                        style = TextStyle(fontFamily = YigeSans, fontSize = 12.sp, lineHeight = 18.sp, color = Ink3),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                if (emptyAction != null) {
+                    Spacer(Modifier.height(12.dp))
+                    emptyAction()
+                }
             }
         }
         return

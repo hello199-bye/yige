@@ -14,8 +14,8 @@ android {
         applicationId = "com.yige.tablet"
         minSdk = 26
         targetSdk = 35
-        versionCode = 35
-        versionName = "1.3.22"
+        versionCode = 36
+        versionName = "1.3.23"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
