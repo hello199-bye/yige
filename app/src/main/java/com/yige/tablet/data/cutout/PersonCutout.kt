@@ -221,14 +221,14 @@ object PersonCutout {
      * 抠出人像并排版到透明画布；半身 / 局部照会 AI 补全为全身，未识别到有效人像时返回 null。
      * @param lookId 本机补全时取默认全身人像作为补全底座（缺失时回退 look-1）
      * @param onCompleting 识别为半身照、开始补全时回调（可用于更新进度文案）
-     * @param externalComplete 外部 AI 补全回调（传入原图，返回全身图）；返回 null 或抛异常时回退本机补全
+     * @param externalComplete 外部 AI 补全回调（传入原图和人像包围盒，返回全身图）；返回 null 或抛异常时回退本机补全
      */
     fun cutout(
         context: Context,
         source: Bitmap,
         lookId: String? = null,
         onCompleting: () -> Unit = {},
-        externalComplete: ((Bitmap) -> Bitmap?)? = null,
+        externalComplete: ((Bitmap, OutpaintLayout.Subject) -> Bitmap?)? = null,
     ): Cutout? {
         val m = matte(context, source) ?: return null
         val b = boundsOf(m.alpha, m.width, m.height) ?: return null
@@ -241,7 +241,8 @@ object PersonCutout {
                 onCompleting()
                 // 1) 配置了外部 AI：先交给外部图像编辑接口扩图，成功则用其结果重新抠图排版
                 if (externalComplete != null) {
-                    val generated = runCatching { externalComplete(source) }.getOrNull()
+                    val subject = OutpaintLayout.Subject(b.minX, b.minY, sw, sh, m.width, m.height)
+                    val generated = runCatching { externalComplete(source, subject) }.getOrNull()
                     if (generated != null) {
                         try {
                             val external = layoutGenerated(context, generated)

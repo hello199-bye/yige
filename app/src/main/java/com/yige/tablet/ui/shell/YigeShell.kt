@@ -262,8 +262,8 @@ fun YigeShell(container: AppContainer) {
                                     )
                                 }
                             },
-                            externalComplete = if (aiConfig.usable) { src ->
-                                when (val r = ExternalAiClient.edit(aiConfig, src)) {
+                            externalComplete = if (aiConfig.usable) { src, subject ->
+                                when (val r = ExternalAiClient.edit(aiConfig, src, subject)) {
                                     is ExternalAiClient.Result.Success -> r.bitmap
                                     is ExternalAiClient.Result.Failure -> {
                                         externalFailure = r.reason

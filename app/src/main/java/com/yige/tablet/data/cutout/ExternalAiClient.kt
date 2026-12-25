@@ -19,15 +19,12 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
  * 外部 AI 补全全身：OpenAI 兼容的 /images/edits 图像编辑接口（multipart）。
  *
- * 把用户照片贴在 1024×1536 画布上方，下方留白并用蒙版标记"待生成"，
- * 请求外部模型扩图为全身照；返回图片字节由调用方再抠图排版。
+ * 把用户照片按 [OutpaintLayout] 算好的构图贴在 1024×1536 画布上（人像占位对应自然全身比例），
+ * 其余区域留白并用蒙版标记"待生成"，请求外部模型扩图为全身照；返回图片字节由调用方再抠图排版。
  * 接口不可用（未配置 / 地址不支持 / 模型不支持出图）时由上层回退本机模板补全。
  */
 object ExternalAiClient {
@@ -53,14 +50,13 @@ object ExternalAiClient {
         class Failure(val reason: String, val httpCode: Int? = null) : Result
     }
 
-    private const val OUT_W = 1024
-    private const val OUT_H = 1536
-
     private const val PROMPT =
         "Complete this half-body photo into a full-body standing portrait of the same person. " +
-            "Keep the face, hair, upper body and clothing exactly unchanged. " +
-            "Naturally generate the missing lower body, legs, feet and shoes continuing from the cut edge, " +
-            "matching the same body proportions, lighting and photorealistic style, standing in a frontal pose " +
+            "Keep the face, hair, upper body, clothing and their scale exactly unchanged. " +
+            "Naturally generate the missing lower body, legs, feet and shoes continuing from the cut edge at the same scale, " +
+            "with realistic adult body proportions: the total height is about 7 to 7.5 head heights, " +
+            "the hips sit near the vertical middle of the figure, and the legs are straight and fully visible. " +
+            "Match the lighting and photorealistic style, standing in a frontal pose with feet near the bottom of the frame " +
             "on a plain solid light background, vertical 2:3 full-body framing with the whole body visible."
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -74,13 +70,13 @@ object ExternalAiClient {
     }
 
     /** 调用外部图像编辑接口把半身照扩图为全身照；任何失败返回 Failure 由上层回退本机补全 */
-    fun edit(config: Config, source: Bitmap): Result {
+    fun edit(config: Config, source: Bitmap, subject: OutpaintLayout.Subject): Result {
         if (!config.usable) return Result.Failure("未配置外部 AI")
         val endpoint = endpointOf(config.baseUrl.trim())
         if (!endpoint.startsWith("http://") && !endpoint.startsWith("https://")) {
             return Result.Failure("Base URL 格式不正确")
         }
-        val (canvas, mask) = buildOutpaintInputs(source)
+        val (canvas, mask) = buildOutpaintInputs(source, subject)
         return try {
             val imageBytes = pngBytes(canvas)
             val maskBytes = pngBytes(mask)
@@ -104,38 +100,22 @@ object ExternalAiClient {
         return if (base.endsWith("/images/edits")) base else "$base/images/edits"
     }
 
-    /** 上方放用户照片、下方留白等 AI 生成；蒙版透明区 = 交给 AI 重绘 */
-    private fun buildOutpaintInputs(source: Bitmap): Pair<Bitmap, Bitmap> {
-        val sw = source.width
-        val sh = source.height
-        val scale = min(OUT_W * 0.92f / sw, OUT_H * 0.58f / sh)
-        val dw = max(1, (sw * scale).roundToInt())
-        val dh = max(1, (sh * scale).roundToInt())
-        val left = (OUT_W - dw) / 2
-        val top = max(0, (OUT_H * 0.04f).roundToInt())
+    /** 按人像包围盒摆放照片（人像头顶对齐画布 4%），其余区域交给 AI 生成；蒙版不透明区 = 保留原图 */
+    private fun buildOutpaintInputs(source: Bitmap, subject: OutpaintLayout.Subject): Pair<Bitmap, Bitmap> {
+        val p = OutpaintLayout.plan(subject)
+        val rect = RectF(p.left, p.top, p.left + p.width, p.top + p.height)
 
-        val canvas = Bitmap.createBitmap(OUT_W, OUT_H, Bitmap.Config.ARGB_8888)
+        val canvas = Bitmap.createBitmap(OutpaintLayout.OUT_W, OutpaintLayout.OUT_H, Bitmap.Config.ARGB_8888)
         val cc = Canvas(canvas)
         cc.drawColor(Color.WHITE)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        cc.drawBitmap(
-            source,
-            null,
-            RectF(left.toFloat(), top.toFloat(), (left + dw).toFloat(), (top + dh).toFloat()),
-            paint,
-        )
+        cc.drawBitmap(source, null, rect, paint)
 
-        val mask = Bitmap.createBitmap(OUT_W, OUT_H, Bitmap.Config.ARGB_8888)
+        val mask = Bitmap.createBitmap(OutpaintLayout.OUT_W, OutpaintLayout.OUT_H, Bitmap.Config.ARGB_8888)
         val mc = Canvas(mask)
         mc.drawColor(Color.TRANSPARENT)
         val opaque = Paint().apply { color = Color.BLACK }
-        mc.drawRect(
-            left.toFloat(),
-            top.toFloat(),
-            (left + dw).toFloat(),
-            (top + dh).toFloat(),
-            opaque,
-        )
+        mc.drawRect(rect, opaque)
         return canvas to mask
     }
 
@@ -151,7 +131,7 @@ object ExternalAiClient {
             .addFormDataPart("model", config.model.trim())
             .addFormDataPart("prompt", PROMPT)
             .addFormDataPart("n", "1")
-            .addFormDataPart("size", "${OUT_W}x${OUT_H}")
+            .addFormDataPart("size", "${OutpaintLayout.OUT_W}x${OutpaintLayout.OUT_H}")
             .addFormDataPart("image", "half_body.png", imageBytes.toRequestBody("image/png".toMediaType()))
         if (maskBytes != null) {
             builder.addFormDataPart("mask", "mask.png", maskBytes.toRequestBody("image/png".toMediaType()))
